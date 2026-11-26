@@ -3,12 +3,13 @@
 import { createServerSupabase } from "./supabase-server";
 import {
   PAY_CLOCK_SESSION_COLUMNS,
+  allocateWeekNiCash,
   resolvePayableWork,
   round2,
   worksForCash,
 } from "./cash-flow";
 import type { StoreClockRow, StoreClockSessionRow } from "./cash-flow";
-import { roundHoursToMinute } from "./utils";
+import { parseISODate, roundHoursToMinute, startOfISOWeek, toISODate } from "./utils";
 import type { ManualNiRow, NiRow } from "@/components/ni/NiMonthlyView";
 
 /**
@@ -84,9 +85,10 @@ async function loadAllPages<T>(
 async function loadApprovedDays(
   supabase: ReturnType<typeof createServerSupabase>,
   employeeIds: string[],
-  storeId: string | null,
 ): Promise<NiDayRow[] | null> {
-  const fromDate = windowStartDate();
+  // From the Monday of the window's first week: the NI top-up is a weekly rule,
+  // so a week straddling the window start must be read whole.
+  const fromDate = toISODate(startOfISOWeek(parseISODate(windowStartDate())));
 
   // Headers are only the fallback for a pre-029 day with no shifts beneath it,
   // so neither read may be scoped by store: a day filtered out here is a day
@@ -117,8 +119,10 @@ async function loadApprovedDays(
   ]);
   if (!clocks || !sessions) return null;
 
+  // NOT filtered by store: an away-store shift can carry NI top-up hours, which
+  // belong on the employee's HOME store's NI (their payroll runs there).
   return resolvePayableWork(clocks, sessions)
-    .filter((w) => w.hours > 0 && (!storeId || w.store_id === storeId))
+    .filter((w) => w.hours > 0)
     .map((w) => ({
       employee_id: w.employee_id,
       store_id: w.store_id,
@@ -155,20 +159,32 @@ export async function loadNiRows(storeId?: string | null): Promise<NiRow[]> {
   );
   if (empById.size === 0) return [];
 
-  const days = await loadApprovedDays(supabase, Array.from(empById.keys()), storeId ?? null);
+  const days = await loadApprovedDays(supabase, Array.from(empById.keys()));
   if (!days) return [];
 
-  // `${employee_id}|${YYYY-MM}` → hours worked at the employee's HOME store.
-  // Hours at any other store are cash from the first minute (cash-flow.ts), so
-  // they earn no NI allowance and are excluded here rather than counted. Now
-  // decided per SHIFT, so the Hitchin half of a Stevenage employee's split day
-  // drops out while the Stevenage half still counts.
-  const monthTotals = new Map<string, number>();
+  // `${employee_id}|${YYYY-MM}` → hours that go through the employee's payroll:
+  // every hour at their HOME store, plus the hours at another store that topped
+  // up a short home week to the NI limit (allocateWeekNiCash, Update 289). The
+  // rest of an away store's hours are that store's cash and stay out of here.
+  const byEmpWeek = new Map<string, NiDayRow[]>();
   for (const d of days) {
-    const emp = empById.get(d.employee_id);
-    if (!emp || d.store_id !== emp.store_id) continue;
-    const key = `${d.employee_id}|${d.event_date.slice(0, 7)}`;
-    monthTotals.set(key, (monthTotals.get(key) ?? 0) + d.hours);
+    const wk = toISODate(startOfISOWeek(parseISODate(d.event_date)));
+    const key = `${d.employee_id}|${wk}`;
+    byEmpWeek.set(key, [...(byEmpWeek.get(key) ?? []), d]);
+  }
+  const firstMonth = windowStartDate().slice(0, 7);
+  const monthTotals = new Map<string, number>();
+  for (const [key, pieces] of byEmpWeek) {
+    const emp = empById.get(key.split("|")[0]);
+    if (!emp) continue;
+    const ordered = [...pieces].sort((a, b) => a.event_date.localeCompare(b.event_date));
+    for (const p of allocateWeekNiCash(ordered, emp)) {
+      const payrollHours = p.store_id === emp.store_id ? p.hours : p.niHours;
+      const month = p.event_date.slice(0, 7);
+      if (payrollHours <= 0 || month < firstMonth) continue;
+      const mKey = `${p.employee_id}|${month}`;
+      monthTotals.set(mKey, (monthTotals.get(mKey) ?? 0) + payrollHours);
+    }
   }
 
   const out: NiRow[] = [];

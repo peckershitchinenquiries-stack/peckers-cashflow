@@ -17,6 +17,9 @@ import {
   buildCoverDriverWageLines,
   buildManagerWageLines,
   buildWageLinesForStore,
+  approvedHoursByEmployeeStore,
+  employeeHoursByStore,
+  splitWeekNiCash,
   type StoreClockSessionRow,
   round2,
   type CoverDriverPayRow,
@@ -177,6 +180,8 @@ export type StaffWeekDay = {
 
 export type StaffWeekStoreLine = {
   storeId: string;
+  /** Hours worked here that counted as NI, topping up a short home week. */
+  niTopUpHours: number;
   cashHours: number;
   cashRate: number;
   cashWage: number;
@@ -218,6 +223,8 @@ export type StaffWeekPerson = {
     pendingHours: number;
     pendingDrops: number;
     niHours: number;
+    /** The part of niHours worked at another store (see niTopUpHours). */
+    topUpHours: number;
     cashHours: number;
     niPay: number;
     cashWage: number;
@@ -312,6 +319,7 @@ type StoreLineBuild = Omit<StaffWeekStoreLine, "frozenTotal">;
 function toStoreLine(storeId: string, l: WageLine): StoreLineBuild {
   return {
     storeId,
+    niTopUpHours: l.ni_topup_hours ?? 0,
     cashHours: l.cash_hours,
     cashRate: l.cash_rate,
     cashWage: l.cash_wage,
@@ -344,6 +352,7 @@ function withFrozen(
     if (paid == null) continue;
     out.push({
       storeId,
+      niTopUpHours: 0,
       cashHours: 0,
       cashRate: 0,
       cashWage: 0,
@@ -554,6 +563,12 @@ export function buildStaffWeek(input: {
     const present = days.filter((d): d is StaffWeekDay => d !== null);
     const approved = roundHoursToMinute(present.reduce((s, d) => s + d.approvedHours, 0));
     const niHours = roundHoursToMinute(Math.max(0, approved - money.cashHours));
+    // From the split itself, not the lines: an away store whose hours were ALL
+    // topped up to NI owes no cash and so produces no line to read it from.
+    const topUpHours = splitWeekNiCash(
+      employeeHoursByStore(approvedHoursByEmployeeStore(empClocks, empSessions), emp.id),
+      emp,
+    ).topUpNiHours;
     const drops = present.reduce((acc, d) => addDrops(acc, d.drops), ZERO_DROPS);
 
     people.push({
@@ -586,6 +601,7 @@ export function buildStaffWeek(input: {
           ? Math.max(0, dropsTotal(drops) - dropsTotal(money.payableDrops))
           : 0,
         niHours,
+        topUpHours,
         cashHours: money.cashHours,
         niPay: round2(niHours * rates.niRate),
         cashWage: money.cashWage,
@@ -731,6 +747,7 @@ export function buildStaffWeek(input: {
         pendingHours: 0,
         pendingDrops: Math.max(0, dropsTotal(drops) - dropsTotal(money.payableDrops)),
         niHours: 0,
+        topUpHours: 0,
         cashHours: 0,
         niPay: 0,
         cashWage: 0,
@@ -861,6 +878,7 @@ export function buildStaffWeek(input: {
         pendingHours: roundHoursToMinute(present.reduce((s, d) => s + d.pendingHours, 0)),
         pendingDrops,
         niHours: 0,
+        topUpHours: 0,
         cashHours: money.cashHours,
         niPay: 0,
         cashWage: money.cashWage,

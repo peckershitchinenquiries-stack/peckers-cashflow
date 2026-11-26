@@ -29,7 +29,7 @@ import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon } from "@/com
 import { ActionMenu } from "@/components/ui/ActionMenu";
 import { HoursMinsDisplay } from "@/components/ui/HoursMinsDisplay";
 import { applyScheduleToWeek } from "@/app/actions/schedule";
-import { worksForCash } from "@/lib/cash-flow";
+import { splitWeekNiCash } from "@/lib/cash-flow";
 import { wageComplianceForEmployee } from "@/lib/compliance";
 import { DEFAULT_SETTINGS, type MinWageBands, type ShiftTimeSettings } from "@/lib/settings";
 import type {
@@ -753,55 +753,44 @@ export function RotaView({
     }, 0);
   }
 
-  // Active-store hours grouped by ISO week. The NI/cash split is a weekly rule,
-  // so for multi-week ranges we apply the threshold per week.
-  function hoursByWeek(empId: string): number[] {
-    const byWeek = new Map<string, number>();
+  // Booked hours per ISO week, per store, across EVERY store — the NI/cash
+  // split is a weekly rule, and a visiting employee's NI top-up at this store
+  // depends on their home-store hours.
+  function hoursByWeekAndStore(empId: string): Map<string, number>[] {
+    const byWeek = new Map<string, Map<string, number>>();
     for (const d of weekDays) {
       const dayShifts = shiftByKey.get(`${empId}:${toISODate(d)}`) ?? [];
       const wk = toISODate(startOfISOWeek(d));
       for (const s of dayShifts) {
-        if (s.is_day_off || s.store_id !== activeStoreId) continue;
-        byWeek.set(wk, (byWeek.get(wk) ?? 0) + Number(s.scheduled_hours ?? 0));
+        if (s.is_day_off || !s.store_id) continue;
+        const stores = byWeek.get(wk) ?? new Map<string, number>();
+        stores.set(s.store_id, (stores.get(s.store_id) ?? 0) + Number(s.scheduled_hours ?? 0));
+        byWeek.set(wk, stores);
       }
     }
     return Array.from(byWeek.values());
   }
 
-  // Cash hours for THIS store. NI/bank is a home-store concept: at the
-  // employee's home store only hours above the weekly limit are cash; at a store
-  // they're visiting, every hour is cash (no NI record there). No cash rate ⇒ no
-  // cash hours.
+  // This store's NI and cash hours, priced by the payout's own split.
+  function weekSplitHere(emp: RotaEmployee): { niHours: number; cashHours: number } {
+    let niHours = 0;
+    let cashHours = 0;
+    for (const stores of hoursByWeekAndStore(emp.id)) {
+      const here = splitWeekNiCash(stores, emp).byStore.get(activeStoreId);
+      niHours += here?.niHours ?? 0;
+      cashHours += here?.cashHours ?? 0;
+    }
+    return { niHours, cashHours };
+  }
+
   function weekCashHours(emp: RotaEmployee): number {
-    if (!worksForCash(emp)) return 0;
-    const isHome = emp.store_id === activeStoreId;
-    const limit = Number(emp.bank_weekly_hours_limit ?? 20) || 20;
-    return hoursByWeek(emp.id).reduce(
-      (sum, h) => sum + (isHome ? Math.max(h - limit, 0) : h),
-      0,
-    );
+    return weekSplitHere(emp).cashHours;
   }
 
   function weekWages(emp: RotaEmployee): { ni: number; cash: number; total: number } {
     const niRate = Number(emp.hourly_ni_rate ?? emp.hourly_rate ?? 0);
     const cashRate = Number(emp.hourly_cash_rate ?? 0);
-    const cashEligible = worksForCash(emp);
-    const isHome = emp.store_id === activeStoreId;
-    const limit = Number(emp.bank_weekly_hours_limit ?? 20) || 20;
-    let niHours = 0;
-    let cashHours = 0;
-    for (const h of hoursByWeek(emp.id)) {
-      if (!cashEligible) {
-        // No cash rate: all hours are NI (only meaningful at the home store).
-        niHours += h;
-      } else if (isHome) {
-        niHours += Math.min(h, limit);
-        cashHours += Math.max(h - limit, 0);
-      } else {
-        // Visiting another store — no NI record there, so all hours are cash.
-        cashHours += h;
-      }
-    }
+    const { niHours, cashHours } = weekSplitHere(emp);
     const ni = niHours * niRate;
     const cash = cashHours * cashRate;
     return { ni, cash, total: ni + cash };

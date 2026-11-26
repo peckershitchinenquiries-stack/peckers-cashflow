@@ -18,7 +18,7 @@ import { StatTile } from "./StatTile";
 import type { AnalyticsEmployee } from "./AnalyticsView";
 import {
   approvedHoursByEmployeeStore,
-  cashHoursFromStoreTotal,
+  cashHoursAtStoreForWeek,
   PAY_CLOCK_SESSION_COLUMNS,
   round2,
   type StoreClockRow,
@@ -234,8 +234,7 @@ export function MonthlyView({
           );
           return round2(
             employees.reduce((sum, emp) => {
-              const hoursHere = hoursByEmpStore.get(`${emp.id}:${storeId}`) ?? 0;
-              const cashHours = cashHoursFromStoreTotal(hoursHere, storeId, emp);
+              const cashHours = cashHoursAtStoreForWeek(hoursByEmpStore, storeId, emp);
               return sum + cashHours * (Number(emp.hourly_cash_rate) || 0);
             }, 0),
           );

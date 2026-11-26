@@ -35,7 +35,8 @@ import {
   buildCoverDriverWageLines,
   buildManagerWageLines,
   buildWageLinesForStore,
-  cashHoursFromStoreTotal,
+  allocateWeekNiCash,
+  cashHoursAtStoreForWeek,
   resolvePayableWork,
   round2,
   PAY_CLOCK_SESSION_COLUMNS,
@@ -216,7 +217,7 @@ function emptyRow(store: StoreRow, weekStart: string): LabourWeekRow {
  * Hours are attributed by `clock_events.store_id` (where the shift was worked),
  * never the employee's home store, so cross-cover lands on the right P&L. But
  * each employee's FULL week is read across all stores, because the NI/cash
- * split is a per-EMPLOYEE weekly rule — see cashHoursFromStoreTotal.
+ * split is a per-EMPLOYEE weekly rule — see allocateWeekNiCash.
  */
 export async function getLabourByStoreWeek(
   weekStartIsos: string[],
@@ -396,7 +397,7 @@ export async function getLabourByStoreWeek(
 
         const cashHours = wage
           ? num(wage.cash_hours)
-          : round2(cashHoursFromStoreTotal(hoursAtStore, storeId, emp));
+          : round2(cashHoursAtStoreForWeek(weekHoursByEmpStore, storeId, emp));
         const niHours = round2(Math.max(0, hoursAtStore - cashHours));
         const niRate =
           emp.hourly_ni_rate != null ? num(emp.hourly_ni_rate) : num(emp.hourly_rate);
@@ -873,11 +874,10 @@ const WEEKDAYS = [
  * a real decomposition, not an apportionment by share of hours.
  *
  * The NI/cash boundary falls mid-week, not mid-day, so this is not a per-day
- * re-run of the weekly rule: each employee HOME-store day is walked in date
- * order and priced as NI until their weekly bank limit is used up, then as
- * cash. Secondary-store days are cash throughout, and someone with no cash rate
- * is NI throughout — the three rules cashHoursFromStoreTotal applies to a week,
- * distributed over it.
+ * re-run of the weekly rule: each employee's shifts are walked in date order by
+ * allocateWeekNiCash — home-store hours use the weekly limit first, other-store
+ * hours top up any shortfall, the rest is cash — the same split the payout
+ * makes, distributed over the week.
  *
  * Delivery, manager and cover-driver money is already per-day, so it is priced
  * by handing the SAME builders that cost the week a single day of rows.
@@ -991,22 +991,24 @@ export async function getLabourWeekdayBreakdown(
   }
   const week = await getLabourByStoreWeek([weekStart]);
 
+  // Each employee's week split ONCE across every store, in date order — the
+  // NI top-up for an away store depends on that employee's home-store hours.
+  const workByEmp = new Map<string, typeof payableWork>();
+  for (const p of payableWork) {
+    if (p.hours <= 0) continue;
+    workByEmp.set(p.employee_id, [...(workByEmp.get(p.employee_id) ?? []), p]);
+  }
+  const pricedWork = Array.from(workByEmp.entries()).flatMap(([empId, pieces]) => {
+    const emp = empById.get(empId);
+    if (!emp) return [];
+    const ordered = [...pieces].sort((a, b) => a.event_date.localeCompare(b.event_date));
+    return allocateWeekNiCash(ordered, emp).map((p) => ({ ...p, emp }));
+  });
+
   const out: LabourWeekdayStore[] = [];
   for (const store of stores) {
     const storeId = store.id;
     const weekRow = week.rows.find((r) => r.store_id === storeId);
-
-    // NI budget per employee, spent in date order across their HOME-store days.
-    const niBudget = new Map<string, number>();
-    for (const emp of employees) {
-      if (emp.store_id !== storeId) continue;
-      niBudget.set(
-        emp.id,
-        emp.hourly_cash_rate != null && num(emp.hourly_cash_rate) > 0
-          ? Math.max(0, num(emp.bank_weekly_hours_limit ?? 20))
-          : Number.POSITIVE_INFINITY,
-      );
-    }
 
     const dayHours = new Map<string, number>();
     const dayCost = new Map<string, number>();
@@ -1017,23 +1019,11 @@ export async function getLabourWeekdayBreakdown(
 
     // Per SHIFT, not per day: a day split across both stores contributes its
     // afternoon here and its evening to the other store, on the same date.
-    const storeDays = payableWork
-      .filter((p) => p.store_id === storeId && p.hours > 0)
-      .sort((a, b) => a.event_date.localeCompare(b.event_date));
-
-    for (const c of storeDays) {
-      const emp = empById.get(c.employee_id);
-      if (!emp) continue;
-      const hours = c.hours;
-      let ni = 0;
-      if (emp.store_id === storeId) {
-        const left = niBudget.get(emp.id) ?? 0;
-        ni = Math.min(hours, left);
-        if (Number.isFinite(left)) niBudget.set(emp.id, left - ni);
-      }
-      const cash = Math.max(0, hours - ni);
+    for (const c of pricedWork) {
+      if (c.store_id !== storeId) continue;
+      const emp = c.emp;
       const niRate = emp.hourly_ni_rate != null ? num(emp.hourly_ni_rate) : num(emp.hourly_rate);
-      bump(c.event_date, hours, ni * niRate + cash * num(emp.hourly_cash_rate));
+      bump(c.event_date, c.hours, c.niHours * niRate + c.cashHours * num(emp.hourly_cash_rate));
     }
 
     for (let i = 0; i < 7; i++) {

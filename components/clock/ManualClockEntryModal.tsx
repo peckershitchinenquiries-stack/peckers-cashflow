@@ -480,9 +480,9 @@ export function ManualClockEntryModal({
                   </>
                 ) : (
                   <>
-                    It goes on {storeNameOf(storeId)}&apos;s Tuesday payout, and every
-                    hour is paid in cash — hours away from the home store don&apos;t
-                    count towards their weekly NI allowance.
+                    It goes on {storeNameOf(storeId)}&apos;s Tuesday payout. These hours
+                    are cash, unless their home store is short of the weekly NI
+                    allowance — then they top it up as NI first.
                   </>
                 )}
               </p>

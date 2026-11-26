@@ -7,7 +7,9 @@
 // Core rules (confirmed with the client):
 //  - Cash wage uses the NI/bank split: the first `bank_weekly_hours_limit` hours
 //    (default 20) of the week are NI/bank wages; only hours ABOVE that are paid
-//    in cash, at the employee's hourly_cash_rate.
+//    in cash, at the employee's hourly_cash_rate. Home-store hours use the
+//    allowance first and other-store hours top up any shortfall — see
+//    allocateWeekNiCash.
 //  - Drivers are paid hourly like everyone else PLUS a per-delivery petrol
 //    allowance, split into SHORT and LONG deliveries each with its own
 //    per-driver rate (default £2 when unset). Extra deliveries of each type
@@ -503,15 +505,23 @@ export function aggregateWorked(
 // person at all, their away-store hours were wrongly treated as home-store NI,
 // and the drops driven for one store were paid by the other.
 //
-// NI/cash split (confirmed with the client): NI/bank is a HOME-store concept —
-// the employee's payroll record lives at their home store, so only the home
-// store runs their NI. A SECONDARY store (one they don't belong to, just cover
-// at) has no NI record for them, so it pays every hour worked there in CASH.
-//   - Home store  → first `bank_weekly_hours_limit` (default 20) hours worked at
-//     home are NI/bank; home hours beyond that are cash.
-//   - Secondary store → all hours worked there are cash.
-// Example: Pavan (home = Stevenage) works 40h Stevenage + 30h Hitchin in a week.
-// Stevenage: 20h NI + 20h cash. Hitchin: 30h cash. Total 20 NI + 50 cash.
+// NI/cash split — HOME FIRST, THEN TOP UP (agreed with the client, Update 289).
+// The weekly allowance (`bank_weekly_hours_limit`, default 20) is the
+// employee's, not a store's, and it runs through their home store's payroll:
+//   1. Home-store hours use the allowance first. Home hours beyond it are cash
+//      at the home store — exactly as before.
+//   2. If home hours fell SHORT of the allowance, the gap is filled from hours
+//      worked at other stores; those hours are NI (paid via home payroll).
+//   3. Whatever is left at another store after that is cash, paid by THAT store.
+// Examples, limit 20:
+//   Surya (home Stevenage): 5h Stevenage + 18h Hitchin → Stevenage 5 NI;
+//     Hitchin 15 NI + 3 cash. (Before: Hitchin paid all 18 as cash.)
+//   Pavan (home Stevenage): 40h Stevenage + 30h Hitchin → Stevenage 20 NI +
+//     20 cash; Hitchin 30 cash. Unchanged — home already used the allowance.
+// The home store's figures therefore never depend on any other store; only an
+// away store's do. The 20h check is a week-end check on APPROVED hours, so an
+// away store's payout can't be confirmed while that employee still has
+// unapproved work anywhere that week (pendingTopUpApprovals).
 
 /** A clock row carrying which store + day it belongs to. */
 export type StoreClockRow = {
@@ -741,45 +751,186 @@ export function approvedHoursByEmployeeStore(
   return new Map([...raw].map(([k, h]) => [k, roundHoursToMinute(h)]));
 }
 
-/**
- * The home-store NI rule in ONE place, expressed over a week's hour total at a
- * single store:
- *   - at their HOME store: only hours above the weekly bank limit are cash;
- *   - at any SECONDARY store: every hour is cash (no NI record there).
- * No cash rate ⇒ no cash hours anywhere (they're paid entirely on the books).
- *
- * Exported so the crew analytics page can price a week the same way the payout
- * does without restating the rule — a second copy would eventually disagree
- * with the envelope, which is the one thing that must never happen.
- */
-export function cashHoursFromStoreTotal(
-  hoursAtStore: number,
-  storeId: string,
-  emp: {
-    store_id?: string | null;
-    hourly_cash_rate?: number | null;
-    bank_weekly_hours_limit?: number | null;
-  },
-): number {
-  if (!worksForCash(emp)) return 0;
-  const hoursHere = Math.max(0, Number(hoursAtStore) || 0);
-  if (emp.store_id === storeId) {
-    const limit = Math.max(0, Number(emp.bank_weekly_hours_limit ?? 20) || 0);
-    return Math.max(0, hoursHere - limit);
-  }
-  return hoursHere;
+/** The employee fields the NI/cash split reads. */
+export type NiSplitEmployee = {
+  store_id?: string | null;
+  hourly_cash_rate?: number | null;
+  bank_weekly_hours_limit?: number | null;
+};
+
+function weeklyNiLimit(emp: NiSplitEmployee): number {
+  return Math.max(0, Number(emp.bank_weekly_hours_limit ?? 20) || 0);
 }
 
-function cashHoursAtStore(
-  work: StoreWork,
+/**
+ * THE NI/cash rule, over one employee's pieces of work in ONE pay week. Every
+ * screen that splits hours into NI and cash goes through this — a second copy
+ * would eventually disagree with the envelope.
+ *
+ * Pieces must cover the employee's whole week at every store. Home pieces use
+ * the allowance in the order given; other-store pieces share only what home
+ * left unused (see the block comment above). No cash rate ⇒ every hour is NI.
+ */
+export function allocateWeekNiCash<T extends { store_id: string | null; hours: number }>(
+  pieces: T[],
+  emp: NiSplitEmployee,
+): Array<T & { niHours: number; cashHours: number }> {
+  if (!worksForCash(emp)) {
+    return pieces.map((p) => ({ ...p, niHours: Math.max(0, Number(p.hours) || 0), cashHours: 0 }));
+  }
+  const limit = weeklyNiLimit(emp);
+  const isHome = (p: T) => !!emp.store_id && p.store_id === emp.store_id;
+  const homeHours = pieces.reduce((s, p) => s + (isHome(p) ? Math.max(0, Number(p.hours) || 0) : 0), 0);
+  let homeLeft = limit;
+  let topUpLeft = Math.max(0, limit - Math.min(homeHours, limit));
+  return pieces.map((p) => {
+    const hours = Math.max(0, Number(p.hours) || 0);
+    let ni: number;
+    if (isHome(p)) {
+      ni = Math.min(hours, homeLeft);
+      homeLeft -= ni;
+    } else {
+      ni = Math.min(hours, topUpLeft);
+      topUpLeft -= ni;
+    }
+    return { ...p, niHours: ni, cashHours: hours - ni };
+  });
+}
+
+/** One employee's pay week split into NI and cash, per store and in total. */
+export type WeekNiCashSplit = {
+  byStore: Map<string, { hours: number; niHours: number; cashHours: number }>;
+  /** Hours worked at the home store. */
+  homeHours: number;
+  /** NI hours taken from OTHER stores because home fell short of the limit. */
+  topUpNiHours: number;
+  niHours: number;
+  cashHours: number;
+  limit: number;
+};
+
+/**
+ * The week's split from per-store hour totals. Other stores are topped up in
+ * store-id order so the answer never depends on Map insertion order; with two
+ * stores there is only ever one to top up from.
+ */
+export function splitWeekNiCash(
+  hoursByStore: Map<string, number>,
+  emp: NiSplitEmployee,
+): WeekNiCashSplit {
+  const pieces = Array.from(hoursByStore.entries())
+    .map(([store_id, hours]) => ({ store_id, hours: roundHoursToMinute(Math.max(0, hours)) }))
+    .sort((a, b) => {
+      const ah = a.store_id === emp.store_id ? 0 : 1;
+      const bh = b.store_id === emp.store_id ? 0 : 1;
+      return ah - bh || a.store_id.localeCompare(b.store_id);
+    });
+  const byStore = new Map<string, { hours: number; niHours: number; cashHours: number }>();
+  let homeHours = 0;
+  let topUpNiHours = 0;
+  let niHours = 0;
+  let cashHours = 0;
+  for (const p of allocateWeekNiCash(pieces, emp)) {
+    byStore.set(p.store_id, {
+      hours: p.hours,
+      niHours: roundHoursToMinute(p.niHours),
+      cashHours: roundHoursToMinute(p.cashHours),
+    });
+    if (p.store_id === emp.store_id) homeHours += p.hours;
+    else topUpNiHours += p.niHours;
+    niHours += p.niHours;
+    cashHours += p.cashHours;
+  }
+  return {
+    byStore,
+    homeHours: roundHoursToMinute(homeHours),
+    topUpNiHours: roundHoursToMinute(topUpNiHours),
+    niHours: roundHoursToMinute(niHours),
+    cashHours: roundHoursToMinute(cashHours),
+    limit: worksForCash(emp) ? weeklyNiLimit(emp) : 0,
+  };
+}
+
+/** One employee's per-store hours out of an `employeeId:storeId` keyed map. */
+export function employeeHoursByStore(
+  hoursByEmpStore: Map<string, number>,
+  employeeId: string,
+): Map<string, number> {
+  const prefix = `${employeeId}:`;
+  const out = new Map<string, number>();
+  for (const [k, h] of hoursByEmpStore) {
+    if (k.startsWith(prefix)) out.set(k.slice(prefix.length), h);
+  }
+  return out;
+}
+
+/**
+ * Cash hours owed AT `storeId` for one employee's week. `hoursByEmpStore` must
+ * hold that employee's whole week at EVERY store (approvedHoursByEmployeeStore
+ * over estate-wide rows) — the top-up depends on their home-store hours.
+ */
+export function cashHoursAtStoreForWeek(
+  hoursByEmpStore: Map<string, number>,
   storeId: string,
-  emp: {
-    store_id?: string | null;
-    hourly_cash_rate?: number | null;
-    bank_weekly_hours_limit?: number | null;
-  },
+  emp: NiSplitEmployee & { id: string },
 ): number {
-  return cashHoursFromStoreTotal(work.hours.get(storeId) ?? 0, storeId, emp);
+  return (
+    splitWeekNiCash(employeeHoursByStore(hoursByEmpStore, emp.id), emp).byStore.get(storeId)
+      ?.cashHours ?? 0
+  );
+}
+
+/** A visiting employee whose NI top-up isn't final until the week is approved. */
+export type PendingTopUpApproval = {
+  employee_id: string;
+  employee_name: string;
+  /** Completed, unapproved work anywhere this week — date and where it was. */
+  days: Array<{ date: string; store_id: string }>;
+};
+
+/**
+ * Employees on `storeId`'s sheet (worked here, home elsewhere) whose NI top-up
+ * isn't settled yet: the 20h check is made on the WHOLE week once every hour is
+ * signed off, and this week still has unapproved work at some store. Home
+ * hours decide how much NI is left; away hours decide where it lands — so a
+ * pending day at either can move cash on this sheet. Someone already at the
+ * limit at home can't be topped up at all, so they are never listed.
+ */
+export function pendingTopUpApprovals(
+  storeId: string,
+  employees: Array<NiSplitEmployee & { id: string; name: string }>,
+  clocks: StoreClockRow[],
+  sessions: StoreClockSessionRow[],
+): PendingTopUpApproval[] {
+  const approved = approvedHoursByEmployeeStore(clocks, sessions);
+  const sessionDays = new Set(sessions.map((s) => `${s.employee_id}:${s.event_date}`));
+  const headerStore = new Map(clocks.map((c) => [`${c.employee_id}:${c.event_date}`, c.store_id]));
+  const unapprovedDays = (empId: string) => {
+    const days = new Map<string, { date: string; store_id: string }>();
+    const add = (date: string, store: string | null | undefined) => {
+      if (store) days.set(`${date}|${store}`, { date, store_id: store });
+    };
+    for (const s of sessions) {
+      if (s.employee_id !== empId || !s.clock_out_at || s.hours_approved) continue;
+      add(s.event_date, s.store_id ?? headerStore.get(`${empId}:${s.event_date}`));
+    }
+    for (const c of clocks) {
+      if (c.employee_id !== empId || sessionDays.has(`${empId}:${c.event_date}`)) continue;
+      if (c.clock_in_at && c.clock_out_at && !c.hours_approved) add(c.event_date, c.store_id);
+    }
+    return Array.from(days.values()).sort((a, b) => a.date.localeCompare(b.date));
+  };
+
+  const out: PendingTopUpApproval[] = [];
+  for (const emp of employees) {
+    const homeId = emp.store_id;
+    if (!homeId || homeId === storeId || !worksForCash(emp)) continue;
+    if ((approved.get(`${emp.id}:${storeId}`) ?? 0) <= 0) continue;
+    if ((approved.get(`${emp.id}:${homeId}`) ?? 0) >= weeklyNiLimit(emp)) continue;
+    const days = unapprovedDays(emp.id);
+    if (days.length) out.push({ employee_id: emp.id, employee_name: emp.name, days });
+  }
+  return out.sort((a, b) => a.employee_name.localeCompare(b.employee_name));
 }
 
 /**
@@ -814,7 +965,10 @@ export function buildWageLinesForStore(
   for (const emp of employees) {
     const empClocks = clocksByEmp.get(emp.id) ?? [];
     const work = resolveStoreWork(empClocks, sessionsByEmp.get(emp.id) ?? []);
-    const cashHours = roundHoursToMinute(cashHoursAtStore(work, storeId, emp));
+    const split = splitWeekNiCash(work.hours, emp);
+    const here = split.byStore.get(storeId);
+    const cashHours = here?.cashHours ?? 0;
+    const topUpHere = storeId !== emp.store_id ? (here?.niHours ?? 0) : 0;
 
     // Deliveries come from the APPROVED shifts worked AT this store
     // (migration 035) — drops a driver logged but nobody has signed off are on
@@ -865,6 +1019,9 @@ export function buildWageLinesForStore(
       long_delivery_rate: longRate,
       delivery_wages: deliveryWages,
       total_payment: total,
+      ...(topUpHere > 0
+        ? { ni_topup_hours: topUpHere, home_store_hours: split.homeHours, ni_limit: split.limit }
+        : {}),
     });
   }
   return lines.sort((a, b) => b.total_payment - a.total_payment);

@@ -153,8 +153,11 @@ async function main() {
     return { total: labourTotal(payload as never), coverFlatten: round2(coverFlatten) };
   }
 
+  // This historical check only reads one store's hours; cashHoursFromStoreTotal
+  // was replaced by the estate-wide split in Update 289.
   function cashHoursFrom(h: number, storeId: string, emp: never) {
-    return cf.cashHoursFromStoreTotal(h, storeId, emp);
+    const e = emp as unknown as { id: string };
+    return cf.cashHoursAtStoreForWeek(new Map([[`${e.id}:${storeId}`, h]]), storeId, emp);
   }
 
   const { data: reports } = await sb

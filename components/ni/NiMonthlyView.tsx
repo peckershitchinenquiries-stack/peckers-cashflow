@@ -25,7 +25,7 @@ export type NiRow = {
   month: string;
   employee_id: string;
   employee_name: string;
-  /** Approved hours worked at the home store, 1st to last day of the month. */
+  /** Approved home-store hours plus any away hours that topped up a short NI week, 1st to last of the month. */
   total_hours: number;
   /** total_hours capped at the monthly policy figure (20h/wk × 52 ÷ 12). */
   ni_hours: number;

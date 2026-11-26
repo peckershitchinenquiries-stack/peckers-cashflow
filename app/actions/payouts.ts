@@ -17,6 +17,7 @@ import {
   PAY_CLOCK_SESSION_COLUMNS,
   normalisePayoutAdjustment,
   payWeekOf,
+  pendingTopUpApprovals,
   sumAdjustments,
   summariseAdjustmentReasons,
   supermarketCashAmount,
@@ -286,9 +287,9 @@ async function computeSummary(
       )
       .gte("event_date", payWeek.start)
       .lte("event_date", payWeek.end),
-    // Only needed to resolve the supermarket cash float — Hitchin's is a fixed
-    // override, everywhere else reads the Settings default.
-    supabase.from("stores").select("name").eq("id", storeId).maybeSingle(),
+    // This store's name resolves the supermarket cash float (Hitchin's is a
+    // fixed override); the others name where a visitor's pending days are.
+    supabase.from("stores").select("id, name"),
     // The manual adjustments for this store-week (migrations 039/047). They hang
     // off the payout header, so a week with no sheet generated yet has none.
     supabase
@@ -342,6 +343,9 @@ async function computeSummary(
   const settings = mergeSettings(settingsRes.data ?? []);
   const entries = (entriesRes.data ?? []) as DailyCashEntry[];
   const employees = (employeesRes.data ?? []) as Employee[];
+  const storeNames = new Map(
+    ((storeRes.data ?? []) as Array<{ id: string; name: string }>).map((s) => [s.id, s.name]),
+  );
   const lines = [
     ...buildWageLinesForStore(
       storeId,
@@ -375,15 +379,34 @@ async function computeSummary(
       entries,
       lines,
       supermarket_cash: supermarketCashAmount(
-        storeRes.data?.name,
+        storeNames.get(storeId),
         settings.cash_flow.supermarket_default_cash,
       ),
       adjustment: Number(adjustmentRes.data?.adjustment_amount) || 0,
       adjustment_reason: adjustmentRes.data?.adjustment_reason ?? null,
       adjustments: readAdjustments(adjustmentRes.data),
     }),
+    pending_topup_approvals: pendingTopUpApprovals(
+      storeId,
+      employees,
+      clocksRes.data ?? [],
+      sessionsRes.data ?? [],
+    ).map((p) => ({
+      ...p,
+      days: p.days.map((d) => ({ ...d, store_name: storeNames.get(d.store_id) ?? null })),
+    })),
     load_error: loadError,
   };
+}
+
+/** Why a sheet can't be confirmed yet, or null. */
+function pendingTopUpError(summary: PrePaymentSummary): string | null {
+  const pending = summary.pending_topup_approvals ?? [];
+  if (pending.length === 0) return null;
+  const who = pending
+    .map((p) => `${p.employee_name} (${p.days.length} unapproved day${p.days.length === 1 ? "" : "s"})`)
+    .join(", ");
+  return `Can't confirm yet: ${who}. Their 20h NI check is made once the whole week is approved. Approve those days, regenerate this sheet, then confirm.`;
 }
 
 /**
@@ -774,6 +797,11 @@ export async function confirmPayout(input: { payout_id: string }): Promise<{ ok:
 
   // Finalise the financial snapshot from live data.
   const summary = await computeSummary(supabase, payout.store_id, payout.week_start_date);
+
+  // A visiting employee's NI top-up here is only final once their whole week is
+  // signed off; locking before then could pay the wrong cash.
+  const pendingError = pendingTopUpError(summary);
+  if (pendingError) throw new Error(pendingError);
 
   // The locked header must match the lines that were actually ticked as paid.
   // If pay-week data changed after the sheet was generated (hours approved,
