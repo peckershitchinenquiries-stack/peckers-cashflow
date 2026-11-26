@@ -27,10 +27,10 @@ export function CardHeader({
 }: React.HTMLAttributes<HTMLDivElement> & { action?: React.ReactNode }) {
   return (
     <div
-      className={cn("flex items-start justify-between gap-3 mb-4", className)}
+      className={cn("flex items-start justify-between gap-3 mb-4 max-sm:flex-wrap", className)}
       {...props}
     >
-      <div>{children}</div>
+      <div className="max-sm:min-w-0 max-sm:flex-auto">{children}</div>
       {action}
     </div>
   );

@@ -38,9 +38,11 @@ export function AuditLogList({ entries }: { entries: AuditLogEntry[] }) {
                       )}
                     </span>
                   </div>
-                  <p className="text-xs text-text-muted mt-1 break-all">
-                    {e.actor_email ?? "system"} · {formatDDMMYYYY(e.created_at)}{" "}
-                    {formatTimeOnly(e.created_at)}
+                  <p className="text-xs text-text-muted mt-1">
+                    <span className="break-all">{e.actor_email ?? "system"}</span> ·{" "}
+                    <span className="whitespace-nowrap">
+                      {formatDDMMYYYY(e.created_at)} {formatTimeOnly(e.created_at)}
+                    </span>
                   </p>
                 </div>
                 {e.changes && (

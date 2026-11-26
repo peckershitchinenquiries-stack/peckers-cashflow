@@ -312,8 +312,11 @@ export function PayoutHistoryView({
                 >
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-semibold text-text-primary">{payoutWeekLabel(p.week_start_date)}</span>
+                      <span className="font-semibold text-text-primary max-sm:basis-full">{payoutWeekLabel(p.week_start_date)}</span>
                       <Badge variant="neutral">{storeById.get(p.store_id) ?? p.store_name ?? "Store"}</Badge>
+                      {/* Store names differ in width, so on a phone the status chips
+                          would wrap differently card to card; give them their own line. */}
+                      <span aria-hidden className="hidden max-sm:block max-sm:basis-full max-sm:h-0" />
                       {p.status === "confirmed" ? (
                         <Badge variant="success">Confirmed</Badge>
                       ) : (
@@ -477,11 +480,11 @@ function LinesTable({
       <tbody>
         {lines.map((l, i) => (
           <tr key={l.id} className={`${i % 2 === 0 ? "" : "bg-bg/40"} border-t border-border/60`}>
-            <td className="px-4 py-2.5 font-medium" data-label="">
+            <td className="px-4 py-2.5 font-medium max-md:!justify-start max-md:!items-center max-md:flex-wrap" data-label="">
               {l.employee_name}
               {l.cover_driver_id && (
                 <span
-                  className="ml-2 align-middle text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                  className="ml-2 align-middle max-md:ml-0 max-sm:whitespace-nowrap max-sm:leading-4 text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                   title="Cover driver — paid cash, no NI"
                 >
                   Cover
@@ -489,7 +492,7 @@ function LinesTable({
               )}
               {l.manager_id && (
                 <span
-                  className="ml-2 align-middle text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                  className="ml-2 align-middle max-md:ml-0 max-sm:whitespace-nowrap max-sm:leading-4 text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                   title="Manager — deliveries only, paid per drop"
                 >
                   Manager

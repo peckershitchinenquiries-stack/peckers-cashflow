@@ -1174,9 +1174,10 @@ export function RotaView({
               <button
                 key={store.id}
                 onClick={() => setActiveStoreId(store.id)}
+                title={store.name}
                 disabled={!isSuperAdmin && userStoreId !== null && userStoreId !== store.id}
                 className={
-                  "px-4 h-10 rounded-xl border text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed max-md:flex-1 max-md:px-2 " +
+                  "px-4 h-10 rounded-xl border text-sm font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed max-md:flex-1 max-md:px-1.5 max-md:min-w-0 max-md:truncate max-md:whitespace-nowrap max-sm:text-[13px] " +
                   (store.id === activeStoreId
                     ? "bg-gold text-black border-gold"
                     : "bg-surface text-text-primary border-border hover:bg-surface-hover")
@@ -1306,7 +1307,7 @@ export function RotaView({
           is scheduling + attendance only (no wage/hours-avg columns). */}
       {managers.length > 0 && (
         <Card className="overflow-hidden p-0 max-md:p-0">
-          <CardHeader className="px-4 sm:px-5 pt-5 flex-col sm:flex-row sm:items-start sm:justify-between gap-3 max-md:pt-4">
+          <CardHeader className="px-4 sm:px-5 pt-5 flex-col sm:flex-row sm:items-start sm:justify-between gap-3 max-md:pt-4 max-sm:items-stretch">
             <div>
               <CardTitle>{activeStore?.name ?? "—"} Manager Rota</CardTitle>
               <CardDescription>
@@ -1317,7 +1318,7 @@ export function RotaView({
             </div>
             {eligibleManagerVisitors.length > 0 && (
               <select
-                className="h-10 w-full sm:w-auto rounded-xl border border-border bg-surface px-3 text-sm text-text-primary hover:bg-surface-hover cursor-pointer sm:max-w-[260px]"
+                className="h-10 w-full sm:w-auto rounded-xl border border-border bg-surface px-3 text-sm text-text-primary hover:bg-surface-hover cursor-pointer sm:max-w-[260px] max-sm:mt-3"
                 value=""
                 onChange={(e) => {
                   if (e.target.value)
@@ -1477,7 +1478,7 @@ export function RotaView({
 
       {/* Rota grid */}
       <Card className="overflow-hidden p-0 max-md:p-0">
-        <CardHeader className="px-5 pt-5 flex-row items-start justify-between gap-3 max-md:px-4 max-md:pt-4 max-sm:flex-col">
+        <CardHeader className="px-5 pt-5 flex-row items-start justify-between gap-3 max-md:px-4 max-md:pt-4 max-sm:flex-col max-sm:items-stretch">
           <div>
             <CardTitle>{activeStore?.name ?? "—"} Rota</CardTitle>
             <CardDescription>
@@ -1490,7 +1491,7 @@ export function RotaView({
           </div>
           {eligibleVisitors.length > 0 && (
             <select
-              className="h-10 rounded-xl border border-border bg-surface px-3 text-sm text-text-primary hover:bg-surface-hover cursor-pointer max-w-[260px] max-sm:w-full max-sm:max-w-none"
+              className="h-10 rounded-xl border border-border bg-surface px-3 text-sm text-text-primary hover:bg-surface-hover cursor-pointer max-w-[260px] max-sm:w-full max-sm:max-w-none max-sm:mt-3"
               value=""
               onChange={(e) => {
                 if (e.target.value) setAddedVisitorIds((p) => [...p, e.target.value]);

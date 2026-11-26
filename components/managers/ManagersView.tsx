@@ -273,7 +273,7 @@ export function ManagersView({
               <div className="grid grid-cols-2 gap-2 mt-3">
                 <button
                   onClick={() => openWage(m)}
-                  className="text-left rounded-xl border border-border bg-bg/40 px-3 py-2 active:bg-surface-hover"
+                  className="text-left rounded-xl border border-border bg-bg/40 px-3 py-2 flex flex-col justify-start active:bg-surface-hover"
                 >
                   <span className="block text-[10px] uppercase tracking-wider text-text-muted">Pay</span>
                   <span className="block text-sm font-medium tabular-nums text-text-primary">
@@ -305,7 +305,7 @@ export function ManagersView({
                 </button>
                 <button
                   onClick={() => openEmail(m)}
-                  className="text-left rounded-xl border border-border bg-bg/40 px-3 py-2 min-w-0 active:bg-surface-hover"
+                  className="text-left rounded-xl border border-border bg-bg/40 px-3 py-2 min-w-0 flex flex-col justify-start active:bg-surface-hover"
                 >
                   <span className="block text-[10px] uppercase tracking-wider text-text-muted">Reset email</span>
                   <span className="block text-sm truncate text-text-primary">

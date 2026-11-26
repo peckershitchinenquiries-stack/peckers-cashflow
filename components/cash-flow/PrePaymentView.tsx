@@ -850,11 +850,11 @@ export function PrePaymentView({
                   const saving = !!lineId && savingLines.includes(lineId);
                   return (
                     <tr key={lineId ?? l.employee_name + i} className={`${i % 2 === 0 ? "" : "bg-bg/40"} border-t border-border/60`}>
-                      <td className="px-4 py-3 font-medium text-text-primary" data-label="">
+                      <td className="px-4 py-3 font-medium max-md:!justify-start max-md:!items-center max-md:flex-wrap text-text-primary" data-label="">
                         {l.employee_name}
                         {l.cover_driver_id && (
                           <span
-                            className="ml-2 align-middle text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                            className="ml-2 align-middle max-md:ml-0 max-sm:whitespace-nowrap max-sm:leading-4 text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                             title="Cover driver — paid cash from this sheet, no NI"
                           >
                             Cover
@@ -862,7 +862,7 @@ export function PrePaymentView({
                         )}
                         {l.manager_id && (
                           <span
-                            className="ml-2 align-middle text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                            className="ml-2 align-middle max-md:ml-0 max-sm:whitespace-nowrap max-sm:leading-4 text-[9px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                             title="Manager — deliveries they covered, paid per drop. Their salary is not on this sheet."
                           >
                             Manager

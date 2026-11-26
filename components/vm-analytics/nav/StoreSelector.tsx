@@ -34,13 +34,15 @@ export function StoreSelector() {
   }
 
   return (
-    <label className="flex min-w-0 flex-1 items-center gap-2 text-sm sm:flex-none">
-      <span className="text-secondary">Store</span>
+    <label className="flex min-w-0 flex-1 items-center gap-2 text-sm sm:flex-none max-sm:flex-none">
+      {/* On a phone the date picker beside it needs the room; the select
+          itself already reads "All Stores" or the store name. */}
+      <span className="text-secondary max-sm:sr-only">Store</span>
       <select
         value={selected}
         onChange={onChange}
         aria-busy={pending}
-        className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-primary shadow-sm focus:border-gold focus:outline-none sm:flex-none"
+        className="min-w-0 flex-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-primary shadow-sm focus:border-gold focus:outline-none sm:flex-none max-sm:flex-none"
       >
         <option value="" className="bg-surface text-primary">
           All Stores

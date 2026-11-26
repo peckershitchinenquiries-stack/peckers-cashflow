@@ -15,7 +15,7 @@ function ComparisonCell({ label, value, pct, title }: KpiComparison) {
   return (
     <div className="min-w-0 text-center" title={title}>
       <div className="text-[10px] font-medium uppercase tracking-wide text-tertiary">{label}</div>
-      <div className="mt-0.5 truncate text-sm font-semibold text-secondary">{value}</div>
+      <div className="mt-0.5 truncate text-sm font-semibold text-secondary max-sm:text-[11px] max-sm:tracking-tight">{value}</div>
       <div
         className={[
           "mt-0.5 text-xs font-semibold",
@@ -65,15 +65,17 @@ export function KpiCard({
 
   if (comparisons) {
     return (
-      <div className="vm-card p-4">
-        <div className="text-center text-xs font-medium uppercase tracking-wide text-secondary">
+      <div className="vm-card p-4 max-sm:p-3">
+        {/* Two-line height on phones so a wrapped title doesn't drop this
+            card's value below its neighbour's. */}
+        <div className="text-center text-xs font-medium uppercase tracking-wide text-secondary max-sm:min-h-8 max-sm:flex max-sm:items-center max-sm:justify-center">
           {label}
         </div>
         <div className={`mt-2 text-center text-2xl font-bold break-words sm:text-3xl ${valueClass}`}>
           {value}
         </div>
         {hint && <div className="mt-1 text-center text-xs text-tertiary">{hint}</div>}
-        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3">
+        <div className="mt-3 grid grid-cols-2 gap-2 border-t border-line pt-3 max-sm:items-end">
           <ComparisonCell {...comparisons[0]} />
           <ComparisonCell {...comparisons[1]} />
         </div>
@@ -82,8 +84,8 @@ export function KpiCard({
   }
 
   return (
-    <div className="vm-card p-4">
-      <div className="text-xs font-medium uppercase tracking-wide text-secondary">
+    <div className="vm-card p-4 max-sm:p-3">
+      <div className="text-xs font-medium uppercase tracking-wide text-secondary max-sm:min-h-8 max-sm:flex max-sm:items-center">
         {label}
       </div>
       <div className={`mt-2 text-2xl font-bold break-words sm:text-3xl ${valueClass}`}>{value}</div>

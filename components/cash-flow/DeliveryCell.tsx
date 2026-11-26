@@ -3,6 +3,10 @@
 import * as React from "react";
 import { deliveryBreakdown } from "@/lib/utils";
 
+// A stacked-table cell is a space-between flex row, so the count and its
+// breakdown must be ONE item or the count drifts to the middle of the row.
+const STACK_ON_PHONE = "max-md:flex max-md:flex-col max-md:items-end";
+
 /**
  * One payout line's deliveries in a single column: the total, with the
  * breakdown under it in short form —
@@ -49,13 +53,13 @@ export function DeliveryCell({
   }
 
   return (
-    <>
+    <span className={STACK_ON_PHONE}>
       <span className={total ? "" : "font-medium"}>{d.total}</span>
       <span className="block text-[10px] text-text-muted whitespace-nowrap font-normal">
         {d.sd} SD · {d.ld} LD ·{" "}
         <span className={d.sm > 0 ? "text-gold font-medium" : ""}>{d.sm} SM</span> ·{" "}
         <span className={d.lm > 0 ? "text-gold font-medium" : ""}>{d.lm} LM</span>
       </span>
-    </>
+    </span>
   );
 }
