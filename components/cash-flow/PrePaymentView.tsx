@@ -23,6 +23,7 @@ import {
   parseISODate,
   formatTimeOnly,
   deliveryBreakdown,
+  formatHoursMinsWords,
 } from "@/lib/utils";
 import { payWeekOf, supermarketCashLabel } from "@/lib/cash-flow";
 import { HoursMinsDisplay } from "@/components/ui/HoursMinsDisplay";
@@ -31,6 +32,7 @@ import type {
   CashPayoutWithLines,
   PrePaymentAdjustment,
   PrePaymentSummary,
+  WageLine,
 } from "@/lib/types";
 
 type StoreOpt = { id: string; name: string };
@@ -114,6 +116,19 @@ export function PrePaymentView({
     : summary;
 
   const lines: DisplayLine[] = payout ? payout.lines : summary.lines;
+
+  // NI top-up notes come off the LIVE summary — they aren't stored on saved
+  // lines, and they explain why a visitor's cash hours are below their hours.
+  const topUpByEmp = React.useMemo(
+    () =>
+      new Map(
+        summary.lines
+          .filter((l) => l.employee_id && (l.ni_topup_hours ?? 0) > 0)
+          .map((l) => [l.employee_id, l]),
+      ),
+    [summary.lines],
+  );
+  const pendingTopUp = confirmed ? [] : (summary.pending_topup_approvals ?? []);
 
   // A generated sheet is a SNAPSHOT of cash_payout_lines, not a live view. Work
   // approved after it was generated changes `summary` but not the saved lines,
@@ -764,6 +779,7 @@ export function PrePaymentView({
                         )}
                       </p>
                       {isOpen && <p className="text-xs text-text-muted mt-0.5">{l.role ?? "—"}</p>}
+                      <NiTopUpNote line={l.employee_id ? topUpByEmp.get(l.employee_id) : undefined} />
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <div className="text-right">
@@ -923,6 +939,7 @@ export function PrePaymentView({
                             Manager
                           </span>
                         )}
+                        <NiTopUpNote line={l.employee_id ? topUpByEmp.get(l.employee_id) : undefined} />
                       </td>
                       <td className="px-4 py-3 text-text-muted" data-label="Role">{l.role ?? "—"}</td>
                       <td className="px-4 py-3 text-right tabular-nums" data-label="Cash hrs">
@@ -1041,14 +1058,36 @@ export function PrePaymentView({
               </>
             ) : (
               <>
-                <p className="text-sm text-text-muted">
-                  Mark each employee paid, then confirm to lock the record and generate the weekly summary.
-                </p>
+                {pendingTopUp.length > 0 ? (
+                  <div className="text-sm text-warning">
+                    <p className="font-medium">
+                      Can&apos;t confirm yet — the 20h NI check waits for the whole week to be approved:
+                    </p>
+                    <ul className="mt-1 text-xs text-text-subtle flex flex-col gap-0.5">
+                      {pendingTopUp.map((p) => (
+                        <li key={p.employee_id}>
+                          <span className="font-medium text-text-primary">{p.employee_name}</span>{" "}
+                          — unapproved:{" "}
+                          {p.days
+                            .map((d) => `${formatDDMMYYYY(d.date)} (${d.store_name ?? "another store"})`)
+                            .join(", ")}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-1 text-xs text-text-muted">
+                      Approve those days, regenerate this sheet, then confirm.
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-sm text-text-muted">
+                    Mark each employee paid, then confirm to lock the record and generate the weekly summary.
+                  </p>
+                )}
                 <Button
                   onClick={doConfirm}
                   loading={busy === "confirm"}
                   iconLeft={<CheckIcon size={16} />}
-                  disabled={paidCount < payout.lines.length}
+                  disabled={paidCount < payout.lines.length || pendingTopUp.length > 0}
                   className="w-full sm:w-auto sm:shrink-0"
                 >
                   Confirm all payments
@@ -1064,6 +1103,17 @@ export function PrePaymentView({
 
 /** Sentinel for "the form is open on a new entry", never a real adjustment id. */
 const ADJ_NEW = "new";
+
+/** Why a visiting employee's cash hours here are lower than the hours they worked. */
+function NiTopUpNote({ line }: { line?: WageLine }) {
+  if (!line?.ni_topup_hours) return null;
+  return (
+    <p className="text-[11px] font-normal text-text-muted mt-0.5 whitespace-normal">
+      {formatHoursMinsWords(line.ni_topup_hours)} moved to NI — home store had only{" "}
+      {formatHoursMinsWords(line.home_store_hours ?? 0)} of {line.ni_limit ?? 20}h
+    </p>
+  );
+}
 
 /**
  * The frozen entries behind a confirmed payout's adjustment total. Falls back to

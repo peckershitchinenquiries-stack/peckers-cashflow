@@ -1276,6 +1276,16 @@ export type WageLine = {
   long_misc_rate?: number | null;
   delivery_wages: number;
   total_payment: number;
+  /**
+   * Hours worked HERE that counted as NI because the employee's home store fell
+   * short of their weekly limit (Update 289). Live-only — not persisted on
+   * cash_payout_lines; the sheet reads it off the live summary to explain why a
+   * visiting worker's cash hours are lower than the hours they worked here.
+   */
+  ni_topup_hours?: number;
+  /** Hours at their home store that week, shown alongside ni_topup_hours. */
+  home_store_hours?: number;
+  ni_limit?: number;
 };
 
 /**
@@ -1319,6 +1329,16 @@ export type PrePaymentSummary = {
   /** (actual_cash_available − adjustment) − grand_total_wages, clamped ≥ 0. */
   surplus: number;
   lines: WageLine[];
+  /**
+   * Visiting employees whose NI top-up here isn't final: their week still has
+   * unapproved work at some store. Confirming is refused while any are listed
+   * (Update 289).
+   */
+  pending_topup_approvals?: Array<{
+    employee_id: string;
+    employee_name: string;
+    days: Array<{ date: string; store_id: string; store_name: string | null }>;
+  }>;
   /**
    * Set when a query behind these figures failed. The totals are then NOT
    * trustworthy — an empty result from a broken query looks exactly like a week

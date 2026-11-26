@@ -14,7 +14,7 @@ import {
   buildManagerWageLines,
   approvedHoursByEmployeeStore,
   buildWageLinesForStore,
-  cashHoursFromStoreTotal,
+  cashHoursAtStoreForWeek,
   MANAGER_PAY_SESSION_COLUMNS,
   PAY_CLOCK_SESSION_COLUMNS,
   type CoverDriverPayRow,
@@ -1084,11 +1084,11 @@ export async function prefillLabour(input: {
     const wage = cashLines.get(emp.id);
     if (hoursAtStore <= 0 && !wage) continue;
 
-    // The one rule that must not be restated: cashHoursFromStoreTotal is the
-    // exported home-store NI rule the payout itself calls.
+    // The one rule that must not be restated: cashHoursAtStoreForWeek runs the
+    // same NI top-up split the payout itself uses.
     const cashHours = wage
       ? Number(wage.cash_hours) || 0
-      : round2(cashHoursFromStoreTotal(hoursAtStore, storeId, emp));
+      : round2(cashHoursAtStoreForWeek(hoursByEmpStore, storeId, emp));
     const niHours = round2(Math.max(0, hoursAtStore - cashHours));
 
     employeeRows.push({

@@ -7,8 +7,8 @@
 // The money here MUST agree with the Tuesday payout, so it is priced with the
 // payout's own rules rather than a second set:
 //   - hours per day come from resolvedDayHours (what payroll reads);
-//   - the NI/cash split uses cashHoursFromStoreTotal from lib/cash-flow, the
-//     same function buildWageLinesForStore uses;
+//   - the NI/cash split uses allocateWeekNiCash from lib/cash-flow, the same
+//     split buildWageLinesForStore makes;
 //   - delivery pay uses the employee's own per-drop rates, falling back to
 //     DELIVERY_PETROL_RATE exactly as the payout sheet does.
 //
@@ -25,7 +25,7 @@
 
 import {
   DELIVERY_PETROL_RATE,
-  cashHoursFromStoreTotal,
+  allocateWeekNiCash,
   round2,
   worksForCash,
 } from "@/lib/cash-flow";
@@ -209,6 +209,8 @@ export function resolvePayRates(emp: AnalyticsEmployee): PayRates {
 export type Totals = {
   hours: number;
   bankHours: number;
+  /** The part of bankHours worked at ANOTHER store, topping up a short home week. */
+  topUpHours: number;
   cashHours: number;
   bankPay: number;
   cashPay: number;
@@ -500,6 +502,7 @@ function emptyTotals(): Totals {
   return {
     hours: 0,
     bankHours: 0,
+    topUpHours: 0,
     cashHours: 0,
     bankPay: 0,
     cashPay: 0,
@@ -517,6 +520,7 @@ function emptyTotals(): Totals {
 function addTotals(acc: Totals, d: Totals): Totals {
   acc.hours += d.hours;
   acc.bankHours += d.bankHours;
+  acc.topUpHours += d.topUpHours;
   acc.cashHours += d.cashHours;
   acc.bankPay += d.bankPay;
   acc.cashPay += d.cashPay;
@@ -536,6 +540,7 @@ function roundTotals(t: Totals): Totals {
     ...t,
     hours: round1(t.hours),
     bankHours: round1(t.bankHours),
+    topUpHours: round1(t.topUpHours),
     cashHours: round1(t.cashHours),
     bankPay: round2(t.bankPay),
     cashPay: round2(t.cashPay),
@@ -549,10 +554,11 @@ function sumDays(days: DayTotals[]): Totals {
 }
 
 /**
- * Price every worked day. Days are grouped into ISO weeks and the week's NI/bank
- * allowance is consumed in date order at the HOME store; hours at any other
- * store are cash from the first minute. That reproduces
- * cashHoursFromStoreTotal's weekly answer day by day.
+ * Price every worked day. Days are grouped into ISO weeks and each week's store
+ * parts go through allocateWeekNiCash in date order — the payout's own split:
+ * home-store hours use the allowance first, other-store hours top up whatever
+ * home left unused, the rest is cash. Summed over a week it is the payout's
+ * answer; day by day it lets weeks be re-bucketed into months.
  */
 export function buildDayTotals(
   rows: AnalyticsClockRow[],
@@ -570,40 +576,41 @@ export function buildDayTotals(
   const out: DayTotals[] = [];
   for (const week of byWeek.values()) {
     week.sort((a, b) => a.event_date.localeCompare(b.event_date));
-    let bankAllowanceLeft = rates.bankLimit;
 
-    for (const row of week) {
+    // The day's store parts, split for the WHOLE week up front — a day at the
+    // other store early in the week only knows its NI share once the week's
+    // home-store hours are known.
+    const dayParts = week.map((row) => {
       const hours = resolvedDayHours(row);
       const sd = Math.max(0, Math.round(Number(row.short_deliveries_count) || 0));
       const ld = Math.max(0, Math.round(Number(row.long_deliveries_count) || 0));
       const sm = Math.max(0, Math.round(Number(row.extra_short_deliveries) || 0));
       const lm = Math.max(0, Math.round(Number(row.extra_long_deliveries) || 0));
-      const deliveries = rates.isDriver ? sd + ld + sm + lm : 0;
-      if (hours <= 0 && deliveries === 0) continue;
-
-      // The rule, per store, applied to each store's share of the day. A day
-      // worked at both is away-store cash for one half and home-store NI for
-      // the other; pricing it off a single store_id got both halves wrong.
+      // A day worked at both stores is split by the store of each shift;
+      // pricing it off a single store_id got both halves wrong.
       const parts: AnalyticsDayStore[] = row.stores?.length
         ? row.stores
         : [{ store_id: row.store_id, hours, sd, ld, sm, lm }];
+      return { row, hours, sd, ld, sm, lm, parts };
+    });
+    const allocated = allocateWeekNiCash(
+      dayParts.flatMap((d, dayIdx) => d.parts.map((part) => ({ ...part, dayIdx }))),
+      emp,
+    );
+
+    for (const [dayIdx, { row, hours, sd, ld, sm, lm }] of dayParts.entries()) {
+      const deliveries = rates.isDriver ? sd + ld + sm + lm : 0;
+      if (hours <= 0 && deliveries === 0) continue;
+
       let cashHours = 0;
       let bankHours = 0;
+      let topUpHours = 0;
       let deliveryPay = 0;
-      for (const part of parts) {
-        const partCash = cashHoursFromStoreTotal(part.hours, part.store_id, {
-          store_id: emp.store_id,
-          hourly_cash_rate: emp.hourly_cash_rate,
-          // At the home store the allowance is whatever the week has left, not
-          // the full weekly limit — earlier days in the week already used some.
-          bank_weekly_hours_limit: bankAllowanceLeft,
-        });
-        const partBank = Math.max(0, part.hours - partCash);
-        if (part.store_id === emp.store_id) {
-          bankAllowanceLeft = Math.max(0, bankAllowanceLeft - partBank);
-        }
-        cashHours += partCash;
-        bankHours += partBank;
+      for (const part of allocated) {
+        if (part.dayIdx !== dayIdx) continue;
+        cashHours += part.cashHours;
+        bankHours += part.niHours;
+        if (part.store_id !== emp.store_id) topUpHours += part.niHours;
         if (rates.isDriver) {
           deliveryPay +=
             (part.sd + part.sm) * rates.shortRate + (part.ld + part.lm) * rates.longRate;
@@ -619,6 +626,7 @@ export function buildDayTotals(
         date: row.event_date,
         hours: dayHours,
         bankHours,
+        topUpHours,
         cashHours,
         bankPay,
         cashPay,

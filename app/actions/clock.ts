@@ -536,8 +536,8 @@ export type ManualClockEntryInput = {
   /**
    * The store the work is attributed to. NOT a lookup — staff cross-cover, so
    * where someone worked is a fact only the person recording it knows, and it
-   * decides which store's Tuesday payout pays the day AND whether the hours are
-   * NI or fully cash (see cashHoursFromStoreTotal). Omitted keeps the previous
+   * decides which store's Tuesday payout pays the day AND whether the hours use
+   * the home NI allowance or top it up (see allocateWeekNiCash). Omitted keeps the previous
    * default: the manager's active store, or the employee's home store for an
    * admin. Admin-only — a manager is held to their own store below.
    */

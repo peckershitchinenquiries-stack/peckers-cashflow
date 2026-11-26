@@ -844,6 +844,15 @@ function PersonDetail({
         ? "no hours are approved yet"
         : "every approved hour falls inside the NI allowance";
 
+  // The 20h check is made on the finished, fully approved week; until then the
+  // NI/cash split can still move.
+  const weekOver = dates[6] < todayISO;
+  const niProvisional =
+    r.paidAnyCash && (!weekOver || p.totals.pendingHours > 0 || p.totals.openDays > 0);
+  const topUp = p.totals.topUpHours;
+  const topUpFrom = p.storeIds.filter((id) => id !== p.homeStoreId);
+  const topUpFromName = topUpFrom.length === 1 ? storeName(topUpFrom[0]) : "other stores";
+
   return (
     <Card>
       <CardHeader
@@ -967,14 +976,38 @@ function PersonDetail({
                 tone={p.totals.pendingHours > 0 ? "warning" : undefined}
               />
               <Metric
-                label="NI hours (weekly rule)"
+                label={niProvisional ? "NI hours (so far)" : "NI hours (weekly rule)"}
                 value={<HoursMinsDisplay hours={p.totals.niHours} size="md" />}
-                sub={`${formatGBP(p.totals.niPay)} via PAYE`}
+                sub={
+                  <>
+                    {topUp > 0 && (
+                      <span className="block">
+                        {shortHours(Math.max(0, p.totals.niHours - topUp))} home +{" "}
+                        <span className="text-gold">
+                          {shortHours(topUp)} {topUpFromName}
+                        </span>
+                      </span>
+                    )}
+                    <span className="block">{formatGBP(p.totals.niPay)} via PAYE</span>
+                    {niProvisional && (
+                      <span className="block text-warning">
+                        {weekOver ? "final once every day is approved" : "final once the week ends"}
+                      </span>
+                    )}
+                  </>
+                }
               />
               <Metric
                 label="Cash hours"
                 value={<HoursMinsDisplay hours={p.totals.cashHours} size="md" />}
-                sub={`${formatGBP(p.totals.cashWage)} cash wage`}
+                sub={
+                  <>
+                    <span className="block">{formatGBP(p.totals.cashWage)} cash wage</span>
+                    {topUp > 0 && (
+                      <span className="block text-gold">{shortHours(topUp)} moved to NI</span>
+                    )}
+                  </>
+                }
               />
               <Metric
                 label="Deliveries"
@@ -1112,7 +1145,14 @@ function PersonDetail({
                     <div className="min-w-0">
                       <p className="font-medium">{storeName(s.storeId)} payout sheet</p>
                       <p className="text-xs text-text-muted tabular-nums">
-                        {!mgr && s.cashHours > 0 && (
+                        {!mgr && s.cashHours > 0 && s.niTopUpHours > 0 && (
+                          <>
+                            Worked {shortHours(s.cashHours + s.niTopUpHours)} −{" "}
+                            <span className="text-gold">{shortHours(s.niTopUpHours)} to NI</span> = cash{" "}
+                            {shortHours(s.cashHours)} × {formatGBP(s.cashRate)} = {formatGBP(s.cashWage)}
+                          </>
+                        )}
+                        {!mgr && s.cashHours > 0 && s.niTopUpHours <= 0 && (
                           <>
                             Cash {shortHours(s.cashHours)} × {formatGBP(s.cashRate)} ={" "}
                             {formatGBP(s.cashWage)}
@@ -1143,10 +1183,12 @@ function PersonDetail({
 
         {p.kind === "employee" && (
           <p className="text-xs text-text-muted">
-            NI hours follow the weekly rule the payout uses: the first {r.bankLimit}h approved at the
-            home store are NI, and every hour at another store is cash. NI Monthly caps a calendar
-            month instead, so weekly NI figures won&apos;t add up to it exactly. NI pay is shown for
-            reference — it goes through PAYE, not the cash payout.
+            NI hours follow the weekly rule the payout uses, checked once the week is over and
+            every hour is approved: approved hours at the home store use the {r.bankLimit}h NI
+            allowance first; if they come to less, hours at another store make up the difference
+            as NI, and only the rest is cash at the store where it was worked. NI Monthly caps a
+            calendar month instead, so weekly NI figures won&apos;t add up to it exactly. NI pay is
+            shown for reference — it goes through PAYE, not the cash payout.
           </p>
         )}
       </div>

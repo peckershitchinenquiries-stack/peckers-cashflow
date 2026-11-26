@@ -222,6 +222,13 @@ function dropBreakdown(t: Totals) {
   return parts.join(" · ");
 }
 
+/** A week's NI/cash split, spelled out when another store topped up the NI. */
+function topUpText(t: Totals) {
+  if (t.topUpHours <= 0) return null;
+  const homeNi = Math.max(0, t.bankHours - t.topUpHours);
+  return `NI ${hoursText(t.bankHours)} (${hoursText(homeNi)} home store + ${hoursText(t.topUpHours)} other store) · cash ${hoursText(t.cashHours)}`;
+}
+
 /** A period's detail line: hours, and drops for a driver. Kept short — it sits
  *  under a value in a half-width card on a phone. */
 function periodSummary(t: Totals, isDriver: boolean) {
@@ -330,6 +337,27 @@ export function EmployeeAnalyticsView({
         />
       </div>
 
+      {lastWeek.topUpHours > 0 && (
+        <Card className="p-4 border-gold/30">
+          <p className="text-[11px] uppercase tracking-[0.14em] text-text-muted">
+            How last week was paid
+          </p>
+          <p className="text-sm text-text-primary mt-1.5">
+            NI (paid through payroll): <strong>{hoursText(lastWeek.bankHours)}</strong> —{" "}
+            {hoursText(Math.max(0, lastWeek.bankHours - lastWeek.topUpHours))} at your home store +{" "}
+            {hoursText(lastWeek.topUpHours)} at another store
+          </p>
+          <p className="text-sm text-text-primary mt-0.5">
+            Cash: <strong>{hoursText(lastWeek.cashHours)}</strong>
+          </p>
+          <p className="text-xs text-text-muted mt-2">
+            Your home store had less than your {rates.bankLimit}h NI hours, so{" "}
+            {hoursText(lastWeek.topUpHours)} of the hours you worked at another store counted
+            towards them. Only the hours left over after that are paid in cash.
+          </p>
+        </Card>
+      )}
+
       {/* ---- Week by week ---- */}
       <Card className="p-4 sm:p-5">
         <PanelHeader
@@ -365,7 +393,7 @@ export function EmployeeAnalyticsView({
               label={`Week of ${w.label}`}
               sub={
                 w.hours > 0 || w.deliveries > 0
-                  ? periodSummary(w, isDriver)
+                  ? [periodSummary(w, isDriver), topUpText(w)].filter(Boolean).join(" · ")
                   : "No shifts"
               }
               value={showMoney ? formatGBP(w.totalPay) : hoursText(w.hours)}
