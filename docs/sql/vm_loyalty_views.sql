@@ -514,7 +514,10 @@ WINDOW w AS (PARTITION BY store ORDER BY week_start);
 --    Tier counts are deliberately NOT here yet: thresholds are pending
 --    confirmation of what current_balance measures (see view 10).
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vm_v_loyalty_member_base AS
+-- Defined as *_live; the app reads the materialized copy (section 11). Every
+-- sync appends a whole member list, so this re-aggregates every snapshot ever
+-- taken: ~2s warm and past anon's 3s statement_timeout cold (Update 291).
+CREATE OR REPLACE VIEW vm_v_loyalty_member_base_live AS
 WITH snap AS (
   SELECT
     store, week_start,
@@ -597,7 +600,8 @@ GROUP BY GROUPING SETS ((store, week_start, balance_floor, balance_band), (week_
 
 -- ---------------------------------------------------------------------------
 -- 11. MATERIALIZED COPIES of the two views that scan all of
---     vm_detailed_sales_info. The app-facing names select from these, so the
+--     vm_detailed_sales_info, and of the member base, which scans every
+--     vm_loyalty_earnt_redeemed snapshot. The app-facing names select from these, so the
 --     page reads precomputed rows. They go stale until refreshed: the
 --     vm-extractor loyalty step calls vm_refresh_loyalty_snapshots() after
 --     it loads (core sales load earlier, so this sees both) — wired in
@@ -617,10 +621,16 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS mv_vm_loyalty_rewards_weekly AS
 CREATE UNIQUE INDEX IF NOT EXISTS idx_mv_vm_loyalty_rewards_weekly_pk
   ON mv_vm_loyalty_rewards_weekly (store, week_start, reward_type);
 
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_vm_loyalty_member_base AS
+  SELECT * FROM vm_v_loyalty_member_base_live;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mv_vm_loyalty_member_base_pk
+  ON mv_vm_loyalty_member_base (store, week_start);
+
 CREATE OR REPLACE VIEW vm_v_loyalty_member_sales  AS SELECT * FROM mv_vm_loyalty_member_sales;
 CREATE OR REPLACE VIEW vm_v_loyalty_rewards_weekly AS SELECT * FROM mv_vm_loyalty_rewards_weekly;
+CREATE OR REPLACE VIEW vm_v_loyalty_member_base    AS SELECT * FROM mv_vm_loyalty_member_base;
 
--- Refreshes EVERY mv_vm_loyalty_* that exists — these two plus the insight
+-- Refreshes EVERY mv_vm_loyalty_* that exists — these three plus the insight
 -- matviews from vm_loyalty_insights.sql — so re-running either file, in either
 -- order, leaves the same function. CONCURRENTLY keeps the dashboard readable
 -- during the refresh (needs each matview's unique index).
@@ -649,8 +659,8 @@ REVOKE EXECUTE ON FUNCTION vm_refresh_loyalty_snapshots() FROM PUBLIC, anon, aut
 
 -- Keep the app on the fast path: the slow *_live views and the raw matviews
 -- aren't for the API (Supabase's default privileges would otherwise expose them).
-REVOKE ALL ON vm_v_loyalty_member_sales_live, vm_v_loyalty_rewards_weekly_live,
-              mv_vm_loyalty_member_sales,     mv_vm_loyalty_rewards_weekly
+REVOKE ALL ON vm_v_loyalty_member_sales_live, vm_v_loyalty_rewards_weekly_live, vm_v_loyalty_member_base_live,
+              mv_vm_loyalty_member_sales,     mv_vm_loyalty_rewards_weekly,     mv_vm_loyalty_member_base
   FROM anon, authenticated;
 
 
