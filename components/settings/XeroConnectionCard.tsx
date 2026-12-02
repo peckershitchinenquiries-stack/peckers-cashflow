@@ -9,9 +9,12 @@ import { useToast } from "@/components/ui/Toast";
 import {
   createXeroConnectLinkAction,
   disconnectXeroAction,
+  previewXeroDataAction,
   testXeroConnectionAction,
 } from "@/app/actions/xero";
 import type { XeroStatus } from "@/lib/integrations/xero";
+import type { XeroPreview } from "@/lib/integrations/xero-preview";
+import { XeroPreviewPanel } from "@/components/settings/XeroPreviewPanel";
 
 export type XeroCardStatus = XeroStatus | { state: "error"; message: string };
 
@@ -30,8 +33,9 @@ function formatWhen(iso: string | null): string {
 export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
   const router = useRouter();
   const toast = useToast();
-  const [busy, setBusy] = React.useState<null | "link" | "test" | "disconnect">(null);
+  const [busy, setBusy] = React.useState<null | "link" | "test" | "disconnect" | "preview">(null);
   const [link, setLink] = React.useState<{ url: string; expiresAt: string } | null>(null);
+  const [preview, setPreview] = React.useState<XeroPreview | null>(null);
 
   async function createLink() {
     if (status.state === "connected" && !window.confirm("Xero is already connected. A new approval will replace the current connection. Create a link anyway?")) return;
@@ -62,12 +66,21 @@ export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
     router.refresh();
   }
 
+  async function loadPreview() {
+    setBusy("preview");
+    const res = await previewXeroDataAction();
+    setBusy(null);
+    if (!res.ok) return toast.error(res.error);
+    setPreview(res.preview);
+  }
+
   async function disconnect() {
     if (!window.confirm("Disconnect Xero? PMS will stop reading Xero data until the owner approves a new link.")) return;
     setBusy("disconnect");
     const res = await disconnectXeroAction();
     setBusy(null);
     if (!res.ok) return toast.error(res.error);
+    setPreview(null);
     toast.success(res.revokedAtXero ? "Xero disconnected" : "Disconnected in PMS. Xero didn't confirm, so also check Connected apps in Xero.");
     router.refresh();
   }
@@ -144,6 +157,9 @@ export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
           </Button>
           {status.state === "connected" && (
             <>
+              <Button size="sm" variant="secondary" onClick={loadPreview} disabled={busy !== null}>
+                {busy === "preview" ? "Loading…" : preview ? "Refresh preview" : "Preview data"}
+              </Button>
               <Button size="sm" variant="secondary" onClick={test} disabled={busy !== null}>
                 {busy === "test" ? "Testing…" : "Test connection"}
               </Button>
@@ -154,6 +170,8 @@ export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
           )}
         </div>
       )}
+
+      {status.state === "connected" && preview && <XeroPreviewPanel preview={preview} />}
     </Card>
   );
 }

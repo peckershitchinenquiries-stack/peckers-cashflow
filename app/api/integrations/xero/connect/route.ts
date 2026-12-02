@@ -29,6 +29,19 @@ const SCOPE_LABELS: Record<(typeof XERO_SCOPES)[number], string | null> = {
 // The one-time link token is what authorises this, and it only ever leads to
 // Xero's own approval screen.
 export async function GET(req: NextRequest): Promise<Response> {
+  try {
+    return await handle(req);
+  } catch (err) {
+    console.error("[xero/connect]", err instanceof Error ? err.message : String(err));
+    return xeroPage({
+      title: "Something went wrong",
+      status: 500,
+      body: "<h1>Something went wrong</h1><p>The link couldn't be opened just now. Please try again in a few minutes, or let the PMS admin know.</p>",
+    });
+  }
+}
+
+async function handle(req: NextRequest): Promise<Response> {
   if (xeroConfigMissing().length) {
     return xeroPage({ title: "Not set up", status: 503, body: "<h1>Not set up yet</h1><p>The Xero connection isn't configured on the server. Please let the PMS admin know.</p>" });
   }

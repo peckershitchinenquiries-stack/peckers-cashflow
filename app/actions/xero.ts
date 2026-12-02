@@ -9,6 +9,7 @@ import {
   testXeroConnection,
   xeroConfigMissing,
 } from "@/lib/integrations/xero";
+import { fetchXeroPreview, type XeroPreview } from "@/lib/integrations/xero-preview";
 
 type Result<T> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -57,6 +58,15 @@ export async function disconnectXeroAction(): Promise<Result<{ revokedAtXero: bo
     const result = await disconnectXero();
     revalidatePath("/settings");
     return { ok: true, ...result };
+  } catch (err) {
+    return failure(err);
+  }
+}
+
+export async function previewXeroDataAction(): Promise<Result<{ preview: XeroPreview }>> {
+  if (!(await requireAdmin())) return { ok: false, error: "Only an admin can preview Xero data." };
+  try {
+    return { ok: true, preview: await fetchXeroPreview() };
   } catch (err) {
     return failure(err);
   }
