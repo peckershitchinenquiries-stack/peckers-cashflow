@@ -1,0 +1,159 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Card";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { useToast } from "@/components/ui/Toast";
+import {
+  createXeroConnectLinkAction,
+  disconnectXeroAction,
+  testXeroConnectionAction,
+} from "@/app/actions/xero";
+import type { XeroStatus } from "@/lib/integrations/xero";
+
+export type XeroCardStatus = XeroStatus | { state: "error"; message: string };
+
+function formatWhen(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString("en-GB", {
+    timeZone: "Europe/London",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [busy, setBusy] = React.useState<null | "link" | "test" | "disconnect">(null);
+  const [link, setLink] = React.useState<{ url: string; expiresAt: string } | null>(null);
+
+  async function createLink() {
+    if (status.state === "connected" && !window.confirm("Xero is already connected. A new approval will replace the current connection. Create a link anyway?")) return;
+    setBusy("link");
+    const res = await createXeroConnectLinkAction();
+    setBusy(null);
+    if (!res.ok) return toast.error(res.error);
+    setLink({ url: res.url, expiresAt: res.expiresAt });
+    router.refresh();
+  }
+
+  async function copyLink() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.url);
+      toast.success("Link copied");
+    } catch {
+      toast.error("Couldn't copy — select the link and copy it manually");
+    }
+  }
+
+  async function test() {
+    setBusy("test");
+    const res = await testXeroConnectionAction();
+    setBusy(null);
+    if (!res.ok) toast.error(res.error);
+    else toast.success(`Xero OK: ${res.tenants.join(", ")}`);
+    router.refresh();
+  }
+
+  async function disconnect() {
+    if (!window.confirm("Disconnect Xero? PMS will stop reading Xero data until the owner approves a new link.")) return;
+    setBusy("disconnect");
+    const res = await disconnectXeroAction();
+    setBusy(null);
+    if (!res.ok) return toast.error(res.error);
+    toast.success(res.revokedAtXero ? "Xero disconnected" : "Disconnected in PMS. Xero didn't confirm, so also check Connected apps in Xero.");
+    router.refresh();
+  }
+
+  const badge =
+    status.state === "connected"
+      ? status.lastError
+        ? <Badge variant="warning">Needs attention</Badge>
+        : <Badge variant="success">Connected</Badge>
+      : status.state === "not_connected"
+        ? <Badge variant="neutral">Not connected</Badge>
+        : <Badge variant="danger">{status.state === "error" ? "Error" : "Not configured"}</Badge>;
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <CardTitle>Xero</CardTitle>
+          {badge}
+        </div>
+        <CardDescription>
+          Read-only access to Peckers&apos; accounts for the AI Analyst. The Xero owner approves it from a one-time link.
+        </CardDescription>
+      </CardHeader>
+
+      {status.state === "not_configured" && (
+        <p className="text-sm text-text-muted">
+          Add these server environment variables in Vercel, then redeploy:{" "}
+          <span className="font-mono text-text-primary break-all">{status.missing.join(", ")}</span>
+        </p>
+      )}
+
+      {status.state === "error" && (
+        <p className="text-sm text-danger break-words">Couldn&apos;t read the Xero connection: {status.message}</p>
+      )}
+
+      {status.state === "connected" && (
+        <dl className="grid grid-cols-3 gap-y-2 text-sm mb-4">
+          <dt className="text-text-muted">Organisation</dt>
+          <dd className="col-span-2 text-text-primary">{status.tenants.map((t) => t.tenantName).join(", ") || "—"}</dd>
+          <dt className="text-text-muted">Connected</dt>
+          <dd className="col-span-2 text-text-primary">{formatWhen(status.connectedAt)}</dd>
+          <dt className="text-text-muted">Last checked</dt>
+          <dd className="col-span-2 text-text-primary">{formatWhen(status.lastCheckedAt)}</dd>
+          {status.lastError && (
+            <>
+              <dt className="text-text-muted">Last error</dt>
+              <dd className="col-span-2 text-danger break-words">{status.lastError}</dd>
+            </>
+          )}
+        </dl>
+      )}
+
+      {status.state === "not_connected" && status.pendingLinkExpiresAt && !link && (
+        <p className="text-sm text-text-muted mb-4">
+          A link is waiting to be approved (valid until {formatWhen(status.pendingLinkExpiresAt)}). Creating a new one cancels it.
+        </p>
+      )}
+
+      {link && (
+        <div className="mb-4 rounded-lg border border-border p-3">
+          <p className="text-sm text-text-muted mb-2">
+            Send this to the Xero owner. It works once and expires {formatWhen(link.expiresAt)}. It won&apos;t be shown again.
+          </p>
+          <p className="font-mono text-xs break-all text-text-primary select-all mb-3">{link.url}</p>
+          <Button size="sm" variant="secondary" onClick={copyLink}>Copy link</Button>
+        </div>
+      )}
+
+      {(status.state === "connected" || status.state === "not_connected") && (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={createLink} disabled={busy !== null}>
+            {busy === "link" ? "Creating…" : status.state === "connected" ? "Create reconnect link" : "Create connect link"}
+          </Button>
+          {status.state === "connected" && (
+            <>
+              <Button size="sm" variant="secondary" onClick={test} disabled={busy !== null}>
+                {busy === "test" ? "Testing…" : "Test connection"}
+              </Button>
+              <Button size="sm" variant="danger" onClick={disconnect} disabled={busy !== null}>
+                {busy === "disconnect" ? "Disconnecting…" : "Disconnect"}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}

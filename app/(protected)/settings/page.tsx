@@ -15,6 +15,8 @@ import { ShiftTimesSettingsCard } from "@/components/settings/ShiftTimesSettings
 import { WeeklyReportSettingsCard } from "@/components/settings/WeeklyReportSettingsCard";
 import { ChangePasswordCard } from "@/components/employee/ChangePasswordCard";
 import { getAppSettings } from "@/app/actions/settings";
+import { XeroConnectionCard, type XeroCardStatus } from "@/components/settings/XeroConnectionCard";
+import { getXeroStatus } from "@/lib/integrations/xero";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +24,11 @@ export default async function SettingsPage() {
   const user = await requireRole(["admin"]);
   const supabase = createServerSupabase();
   const settings = await getAppSettings();
+  // The Xero card reads the Pro project; a failure there must not take Settings down.
+  const xeroStatus: XeroCardStatus = await getXeroStatus().catch((err: unknown) => ({
+    state: "error" as const,
+    message: err instanceof Error ? err.message : String(err),
+  }));
 
   const [storesRes, adminsRes, auditRes, geofenceFailuresRes] = await Promise.all([
     supabase.from("stores").select("*").order("name"),
@@ -88,6 +95,7 @@ export default async function SettingsPage() {
       <div className="mt-6 flex flex-col gap-5">
         <CashFlowSettingsCard initial={settings} />
         <WeeklyReportSettingsCard initial={settings} />
+        <XeroConnectionCard status={xeroStatus} />
         <ShiftTimesSettingsCard stores={storesRes.data ?? []} />
         <StoresAdmin stores={storesRes.data ?? []} />
         <GeofenceFailuresList entries={geofenceFailuresRes.data ?? []} />

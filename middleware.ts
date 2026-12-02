@@ -313,7 +313,9 @@ export const config = {
     // Exclude Next internals, static assets, and machine endpoints that do their
     // own auth: the service worker + manifest (must be served as-is, not
     // redirected to a login page), and the secret-guarded cron + external
-    // machine-to-machine routes.
-    "/((?!_next/static|_next/image|favicon.ico|api/health|api/cron|api/external|sw.js|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    // machine-to-machine routes. The two Xero connect routes are opened by the
+    // Xero owner, who has no PMS login; a one-time link token and OAuth state
+    // guard them instead.
+    "/((?!_next/static|_next/image|favicon.ico|api/health|api/cron|api/external|api/integrations/xero/connect|api/integrations/xero/callback|sw.js|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
