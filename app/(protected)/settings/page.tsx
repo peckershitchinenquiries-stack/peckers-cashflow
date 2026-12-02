@@ -15,8 +15,9 @@ import { ShiftTimesSettingsCard } from "@/components/settings/ShiftTimesSettings
 import { WeeklyReportSettingsCard } from "@/components/settings/WeeklyReportSettingsCard";
 import { ChangePasswordCard } from "@/components/employee/ChangePasswordCard";
 import { getAppSettings } from "@/app/actions/settings";
-import { XeroConnectionCard, type XeroCardStatus } from "@/components/settings/XeroConnectionCard";
+import { XeroConnectionCard, type XeroCardStatus, type XeroCardSync } from "@/components/settings/XeroConnectionCard";
 import { getXeroStatus } from "@/lib/integrations/xero";
+import { getXeroSyncSummary } from "@/lib/integrations/xero-sync";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,10 @@ export default async function SettingsPage() {
     state: "error" as const,
     message: err instanceof Error ? err.message : String(err),
   }));
+  const xeroSync: XeroCardSync | null =
+    xeroStatus.state === "connected"
+      ? await getXeroSyncSummary().catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }))
+      : null;
 
   const [storesRes, adminsRes, auditRes, geofenceFailuresRes] = await Promise.all([
     supabase.from("stores").select("*").order("name"),
@@ -95,7 +100,7 @@ export default async function SettingsPage() {
       <div className="mt-6 flex flex-col gap-5">
         <CashFlowSettingsCard initial={settings} />
         <WeeklyReportSettingsCard initial={settings} />
-        <XeroConnectionCard status={xeroStatus} />
+        <XeroConnectionCard status={xeroStatus} sync={xeroSync} />
         <ShiftTimesSettingsCard stores={storesRes.data ?? []} />
         <StoresAdmin stores={storesRes.data ?? []} />
         <GeofenceFailuresList entries={geofenceFailuresRes.data ?? []} />

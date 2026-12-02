@@ -30,11 +30,11 @@ export type TenantPreview = {
 
 export type XeroPreview = { fetchedAt: string; tenants: TenantPreview[] };
 
-type Cell = { Value?: string };
-type Row = { RowType: string; Title?: string; Cells?: Cell[]; Rows?: Row[] };
+export type ReportCell = { Value?: string; Attributes?: Array<{ Id?: string; Value?: string }> };
+export type ReportRow = { RowType: string; Title?: string; Cells?: ReportCell[]; Rows?: ReportRow[] };
 
 // Xero mixes "/Date(1700000000000+0000)/" with ISO strings across endpoints.
-function xeroDate(value: unknown): string | null {
+export function xeroDate(value: unknown): string | null {
   if (typeof value !== "string" || !value) return null;
   const ms = /\/Date\((-?\d+)/.exec(value);
   const d = ms ? new Date(Number(ms[1])) : new Date(value);
@@ -60,7 +60,7 @@ function lastFullMonthLondon(): { from: string; to: string; label: string } {
   };
 }
 
-function flattenReport(rows: Row[]): ReportLine[] {
+function flattenReport(rows: ReportRow[]): ReportLine[] {
   const lines: ReportLine[] = [];
   for (const row of rows) {
     if (row.RowType !== "Section") continue;
@@ -143,11 +143,11 @@ export async function fetchXeroPreview(): Promise<XeroPreview> {
       };
     });
     const profitAndLoss = await section(async () => {
-      const json = await get<{ Reports: Array<{ Rows: Row[] }> }>(tenant, `/Reports/ProfitAndLoss?fromDate=${month.from}&toDate=${month.to}`);
+      const json = await get<{ Reports: Array<{ Rows: ReportRow[] }> }>(tenant, `/Reports/ProfitAndLoss?fromDate=${month.from}&toDate=${month.to}`);
       return { period: month.label, lines: flattenReport(json.Reports[0]?.Rows ?? []) };
     });
     const bankBalances = await section(async () => {
-      const json = await get<{ Reports: Array<{ Rows: Row[] }> }>(tenant, "/Reports/BankSummary");
+      const json = await get<{ Reports: Array<{ Rows: ReportRow[] }> }>(tenant, "/Reports/BankSummary");
       return flattenReport(json.Reports[0]?.Rows ?? []).map((l) => ({ account: l.label, closing: l.value }));
     });
     const latestBills = await section(async () => {

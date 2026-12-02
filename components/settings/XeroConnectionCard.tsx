@@ -14,9 +14,18 @@ import {
 } from "@/app/actions/xero";
 import type { XeroStatus } from "@/lib/integrations/xero";
 import type { XeroPreview } from "@/lib/integrations/xero-preview";
+import type { XeroSyncSummary } from "@/lib/integrations/xero-sync";
 import { XeroPreviewPanel } from "@/components/settings/XeroPreviewPanel";
 
 export type XeroCardStatus = XeroStatus | { state: "error"; message: string };
+export type XeroCardSync = XeroSyncSummary | { error: string };
+
+const RUN_STATUS: Record<NonNullable<XeroSyncSummary["lastRun"]>["status"], { label: string; variant: "success" | "warning" | "danger" | "neutral" }> = {
+  success: { label: "Succeeded", variant: "success" },
+  partial: { label: "Partly done", variant: "warning" },
+  running: { label: "Running", variant: "neutral" },
+  failed: { label: "Failed", variant: "danger" },
+};
 
 function formatWhen(iso: string | null): string {
   if (!iso) return "—";
@@ -30,7 +39,7 @@ function formatWhen(iso: string | null): string {
   });
 }
 
-export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
+export function XeroConnectionCard({ status, sync }: { status: XeroCardStatus; sync?: XeroCardSync | null }) {
   const router = useRouter();
   const toast = useToast();
   const [busy, setBusy] = React.useState<null | "link" | "test" | "disconnect" | "preview">(null);
@@ -125,6 +134,30 @@ export function XeroConnectionCard({ status }: { status: XeroCardStatus }) {
           <dd className="col-span-2 text-text-primary">{formatWhen(status.connectedAt)}</dd>
           <dt className="text-text-muted">Last checked</dt>
           <dd className="col-span-2 text-text-primary">{formatWhen(status.lastCheckedAt)}</dd>
+          <dt className="text-text-muted">Last synced</dt>
+          <dd className="col-span-2 text-text-primary">
+            {!sync ? "—" : "error" in sync ? <span className="text-danger break-words">Couldn&apos;t read the sync log: {sync.error}</span> : sync.lastSuccessAt ? formatWhen(sync.lastSuccessAt) : "Never"}
+          </dd>
+          {sync && !("error" in sync) && sync.lastRun && (
+            <>
+              <dt className="text-text-muted">Last run</dt>
+              <dd className="col-span-2 text-text-primary flex flex-wrap items-center gap-2">
+                <Badge variant={RUN_STATUS[sync.lastRun.status].variant}>{RUN_STATUS[sync.lastRun.status].label}</Badge>
+                <span>
+                  {sync.lastRun.mode === "backfill" ? `Backfill ${sync.lastRun.rangeFrom ?? ""} → ${sync.lastRun.rangeTo ?? ""}` : "Nightly"} · {formatWhen(sync.lastRun.finishedAt ?? sync.lastRun.startedAt)}
+                </span>
+                {sync.lastRun.status === "partial" && sync.lastRun.resumeFrom && (
+                  <span className="text-text-muted">continue from {sync.lastRun.resumeFrom}</span>
+                )}
+              </dd>
+              {sync.lastRun.error && (
+                <>
+                  <dt className="text-text-muted">Sync error</dt>
+                  <dd className="col-span-2 text-danger break-words">{sync.lastRun.error}</dd>
+                </>
+              )}
+            </>
+          )}
           {status.lastError && (
             <>
               <dt className="text-text-muted">Last error</dt>
