@@ -8,10 +8,11 @@ import { getTodaySoFar } from "./live";
 import { getPayouts } from "./payouts";
 import { getWeeklyProfit } from "./profit";
 import { getSales } from "./sales";
+import { describeAnalystViews, runReadonlyQuery, ROW_CAP } from "./readonly-sql";
 import { parseStoreKey } from "./common";
 import type { AnalystResult } from "./types";
 
-export type ToolInputKind = "range" | "week" | "store";
+export type ToolInputKind = "range" | "week" | "store" | "sql" | "none";
 
 export type AnalystTool = {
   name: string;
@@ -64,6 +65,18 @@ export const ANALYST_TOOLS: AnalystTool[] = [
     description: "Tuesday cash payout totals by payout week: wages paid in cash, cash collected, Post Office draw, surplus.",
     input: "range",
     run: (raw) => getPayouts({ store: parseStoreKey(raw.store), from: str(raw, "from"), to: str(raw, "to") }),
+  },
+  {
+    name: "describe_analyst_views",
+    description: "Lists the read-only PMS views (staff, attendance_days, shifts, rota_bookings, pending_approvals, deliveries_daily, stores) with what every column means. Call before writing SQL.",
+    input: "none",
+    run: () => describeAnalystViews(),
+  },
+  {
+    name: "run_readonly_query",
+    description: `Runs ONE SELECT over the analyst_ro views for attendance, rota and delivery questions (who worked, late clock-ins, manual entries, pending approvals). Not for money: use the other tools. Max ${ROW_CAP} rows, 5 seconds.`,
+    input: "sql",
+    run: (raw) => runReadonlyQuery({ sql: raw.sql }),
   },
 ];
 
