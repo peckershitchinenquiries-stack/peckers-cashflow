@@ -32,11 +32,27 @@ from shifts
 where manual_entry and work_date >= date_trunc('month', ${UK_TODAY})::date
 order by work_date, name`,
   },
+  {
+    label: "Tuesday draws last 5 weeks",
+    sql: `select payout_week, work_week_start, store, status, cash_collected, actual_cash_available,
+       grand_total_wages, adjustment_amount, post_office_draw, surplus_carry_forward
+from payouts
+where payout_week >= date_trunc('week', ${UK_TODAY})::date - 28
+order by payout_week desc, store`,
+  },
+  {
+    label: "Cash pay per person last payout",
+    sql: `select store, payee_type, name, cash_hours, cash_wage, delivery_wages, total_payment, status
+from payout_lines
+where payout_week = (select max(payout_week) from payouts)
+order by store, total_payment desc`,
+  },
 ];
 
 function cell(v: unknown): string {
   if (v == null) return "—";
   if (typeof v === "boolean") return v ? "yes" : "no";
+  if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
 
@@ -70,7 +86,7 @@ export function AnalystSqlConsole() {
         <div>
           <h2 className="text-base font-semibold text-text-primary">Read-only SQL (run_readonly_query)</h2>
           <p className="text-sm text-text-muted">
-            One SELECT over the analyst_ro views, as the read-only analyst_reader role. Max 200 rows, 5 seconds. Times ending _london are UK local time.
+            One SELECT over the analyst_ro views, as the read-only analyst_reader role. Max 200 rows, 5 seconds. Times ending _london are UK local time. Money is GBP as stored.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

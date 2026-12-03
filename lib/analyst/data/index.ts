@@ -68,13 +68,13 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "describe_analyst_views",
-    description: "Lists the read-only PMS views (staff, attendance_days, shifts, rota_bookings, pending_approvals, deliveries_daily, stores) with what every column means. Call before writing SQL.",
+    description: "Lists the read-only PMS views (staff, attendance, shifts, rota, approvals, deliveries, daily cash, payouts and their lines/adjustments, manual NI lines, weekly reports, alerts) with what every column means. Call before writing SQL.",
     input: "none",
     run: () => describeAnalystViews(),
   },
   {
     name: "run_readonly_query",
-    description: `Runs ONE SELECT over the analyst_ro views for attendance, rota and delivery questions (who worked, late clock-ins, manual entries, pending approvals). Not for money: use the other tools. Max ${ROW_CAP} rows, 5 seconds.`,
+    description: `Runs ONE SELECT over the analyst_ro views for long-tail questions: attendance, rota, deliveries, daily cash, stored payout lines and draws, weekly report status, alerts. Prefer the curated tools for sales, labour % and profit. Max ${ROW_CAP} rows, 5 seconds.`,
     input: "sql",
     run: (raw) => runReadonlyQuery({ sql: raw.sql }),
   },

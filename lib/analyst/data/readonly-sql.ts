@@ -25,7 +25,7 @@ export type ViewInfo = { view: string; description: string | null; columns: View
 const TYPE_NAMES: Record<number, string> = {
   16: "boolean", 20: "integer", 21: "integer", 23: "integer", 25: "text", 700: "number",
   701: "number", 1043: "text", 1082: "date", 1083: "time", 1114: "timestamp (UK local)",
-  1184: "timestamptz", 1700: "number", 2950: "uuid",
+  1184: "timestamptz", 1700: "number", 2950: "uuid", 114: "json", 3802: "json",
 };
 
 const asNumber = (v: string) => Number(v);
