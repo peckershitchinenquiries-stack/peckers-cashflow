@@ -45,8 +45,27 @@ export type PayoutData = {
     post_office_draw: number;
     surplus_carried_forward: number;
   }>;
-  total_wages: number;
+  totals: { all_stores: PayoutTotals; by_store: Record<string, PayoutTotals> };
 };
+
+type PayoutTotals = {
+  weeks: number;
+  post_office_draw: number;
+  cash_collected: number;
+  total_wages: number;
+  cash_wages: number;
+  delivery_wages: number;
+  adjustments: number;
+};
+
+const SUMMED = ["post_office_draw", "cash_collected", "total_wages", "cash_wages", "delivery_wages", "adjustments"] as const;
+
+function sumPayouts(rows: PayoutData["payouts"]): PayoutTotals {
+  const t: PayoutTotals = { weeks: new Set(rows.map((r) => r.payout_week)).size, post_office_draw: 0, cash_collected: 0, total_wages: 0, cash_wages: 0, delivery_wages: 0, adjustments: 0 };
+  for (const r of rows) for (const k of SUMMED) t[k] += r[k];
+  for (const k of SUMMED) t[k] = r2(t[k]);
+  return t;
+}
 
 const v = (x: number | string | null | undefined) => r2(Number(x ?? 0) || 0);
 
@@ -86,6 +105,8 @@ export async function getPayouts(input: RangeInput): Promise<AnalystResult<Payou
     const notes = [
       "Only CASH pay is on the payout. NI/PAYE hours go through payroll and are not here; use get_labour for total labour.",
       "A 'draft' payout can still be regenerated; 'confirmed' is locked and frozen.",
+      "post_office_draw is the cash drawn from the Post Office to cover wages the pot could not. Staff may call it the 'Tuesday draw'; always call it the Post Office draw in answers.",
+      "Use totals for any sum or comparison; do not add the weekly rows yourself. Surplus carried forward is a running balance, so it is not summed.",
     ];
 
     const payouts = rows.map((r) => ({
@@ -109,7 +130,13 @@ export async function getPayouts(input: RangeInput): Promise<AnalystResult<Payou
       scope: { store: input.store, from: input.from, to: input.to },
       sources: ["PMS cash_payouts headers — the figures on /cash-flow/payout and Payout History"],
       units: { "*": "GBP", adjustments: "GBP, positive = cash taken out of the pot" },
-      data: { payouts, total_wages: r2(payouts.reduce((t, p) => t + p.total_wages, 0)) },
+      data: {
+        payouts,
+        totals: {
+          all_stores: sumPayouts(payouts),
+          by_store: Object.fromEntries([...new Set(payouts.map((p) => p.store))].map((s) => [s, sumPayouts(payouts.filter((p) => p.store === s))])),
+        },
+      },
       missing,
       notes,
     };

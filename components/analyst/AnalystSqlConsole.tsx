@@ -33,7 +33,7 @@ where manual_entry and work_date >= date_trunc('month', ${UK_TODAY})::date
 order by work_date, name`,
   },
   {
-    label: "Tuesday draws last 5 weeks",
+    label: "Post Office draws last 5 weeks",
     sql: `select payout_week, work_week_start, store, status, cash_collected, actual_cash_available,
        grand_total_wages, adjustment_amount, post_office_draw, surplus_carry_forward
 from payouts

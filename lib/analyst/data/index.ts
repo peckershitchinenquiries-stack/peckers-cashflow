@@ -62,7 +62,7 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "get_payouts",
-    description: "Tuesday cash payout totals by payout week: wages paid in cash, cash collected, Post Office draw, surplus.",
+    description: "Tuesday cash payout by payout week (any range up to 13 weeks): cash collected, wages paid in cash, adjustments, Post Office draw (what staff may call the 'Tuesday draw'), surplus. Returns totals per store and combined — use those for sums.",
     input: "range",
     run: (raw) => getPayouts({ store: parseStoreKey(raw.store), from: str(raw, "from"), to: str(raw, "to") }),
   },
@@ -74,7 +74,7 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "run_readonly_query",
-    description: `Runs ONE SELECT over the analyst_ro views for long-tail questions: attendance, rota, deliveries, daily cash, stored payout lines and draws, weekly report status, alerts. Prefer the curated tools for sales, labour % and profit. Max ${ROW_CAP} rows, 5 seconds.`,
+    description: `Runs ONE SELECT over the analyst_ro views for long-tail questions: attendance, rota, deliveries, daily cash, stored payout lines and Post Office draws, weekly report status, alerts. Prefer the curated tools for sales, labour % and profit. Max ${ROW_CAP} rows, 5 seconds.`,
     input: "sql",
     run: (raw) => runReadonlyQuery({ sql: raw.sql }),
   },
