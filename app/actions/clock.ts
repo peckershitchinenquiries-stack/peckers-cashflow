@@ -375,11 +375,11 @@ async function performSetClockDeliveries(input: SetClockDeliveriesInput) {
   };
 
   if (existing) {
-    // The manager typed a DAY total; the day may hold several shifts. Settle
-    // the difference on the last shift and leave the earlier ones as the driver
-    // recorded them, then let recomputeDayHeader write the header from the
-    // sessions so it stays their single writer (migration 033). A pre-029 day
-    // with no sessions falls back to writing the header directly, as before.
+    // The manager typed a DAY total; the day may hold several shifts. The
+    // difference comes off whichever shifts hold the drops, latest first, then
+    // recomputeDayHeader writes the header from the sessions so it stays their
+    // single writer (migration 033). A pre-029 day with no sessions falls back
+    // to writing the header directly, as before.
     const applied = await applyDayDeliveryTotal(supabase, existing.id, {
       short: shortCount,
       long: longCount,

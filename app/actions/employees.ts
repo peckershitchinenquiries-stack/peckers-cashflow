@@ -816,7 +816,7 @@ export async function approveDailyHours(input: {
         (extraLongIn ?? prevExtraLong) > 0
           ? input.extra_long_reason?.trim() ?? ce.extra_long_reason ?? null
           : null,
-    });
+    }, { lockApproved: true });
   }
 
   // Approval lives on the SHIFT now (migration 035), because nothing is paid
