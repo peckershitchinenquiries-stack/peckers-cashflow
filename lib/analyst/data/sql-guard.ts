@@ -1,6 +1,6 @@
 // Defence in depth for run_readonly_query. The real guard is the database:
-// analyst_reader can only SELECT from analyst_ro views and every query runs in
-// a READ ONLY transaction. These checks just refuse obvious misuse early with
+// analyst_reader / analyst_vm_reader can only SELECT from their analyst_ro /
+// analyst_vm views and every query runs in a READ ONLY transaction. These checks just refuse obvious misuse early with
 // a clear message. Pure, no imports, so it can be unit-tested on its own.
 
 export const MAX_SQL_LENGTH = 8000;
@@ -13,10 +13,11 @@ const FORBIDDEN_WORDS = [
   "savepoint", "release", "discard", "load", "import", "checkpoint", "into",
 ];
 
-// Other schemas and catalogue/dynamic-SQL functions. The role cannot read the
-// base tables anyway; this keeps a model on the documented views.
+// Other schemas (incl. Ask's own `analyst` storage and the Xero `integrations`
+// tables, which share the VM project) and catalogue/dynamic-SQL functions. The
+// roles cannot read them anyway; this keeps a model on the documented views.
 const FORBIDDEN_PATTERNS: Array<[RegExp, string]> = [
-  [/\b(public|auth|storage|extensions|vault|graphql|graphql_public|realtime|supabase_functions|supabase_migrations|net|cron|pgsodium|information_schema)\s*\./, "Only the analyst_ro views can be queried."],
+  [/\b(public|auth|storage|extensions|vault|graphql|graphql_public|realtime|supabase_functions|supabase_migrations|net|cron|pgsodium|information_schema|analyst|integrations)\s*\./, "Only the analyst_ro (PMS) and analyst_vm (VM Analytics) views can be queried."],
   [/\bpg_\w+/, "System catalogue tables and pg_ functions are not allowed."],
   [/\b(set_config|query_to_xml\w*|table_to_xml\w*|cursor_to_xml\w*|schema_to_xml\w*|database_to_xml\w*|xpath\w*|dblink\w*|lo_\w+|nextval|setval|txid_\w+|current_setting)\s*\(/, "That function is not allowed."],
   [/\bfor\s+(no\s+key\s+)?(update|share|key\s+share)\b/, "Row locking is not allowed."],

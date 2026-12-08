@@ -2,26 +2,29 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypt
 
 const VERSION = "v1";
 
-function key(): Buffer {
-  const raw = process.env.XERO_TOKEN_KEY;
-  if (!raw) throw new Error("XERO_TOKEN_KEY is not set");
+// Each module names its own key, so one leaked key never opens another's secrets.
+export type SecretKeyEnv = "XERO_TOKEN_KEY" | "ANALYST_KEY_ENCRYPTION_KEY";
+
+function key(envName: SecretKeyEnv): Buffer {
+  const raw = process.env[envName];
+  if (!raw) throw new Error(`${envName} is not set`);
   const buf = Buffer.from(raw, "base64");
-  if (buf.length !== 32) throw new Error("XERO_TOKEN_KEY must be 32 bytes, base64-encoded");
+  if (buf.length !== 32) throw new Error(`${envName} must be 32 bytes, base64-encoded`);
   return buf;
 }
 
-export function encryptSecret(plain: string): string {
+export function encryptSecret(plain: string, envName: SecretKeyEnv = "XERO_TOKEN_KEY"): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const cipher = createCipheriv("aes-256-gcm", key(envName), iv);
   const body = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return [VERSION, iv.toString("base64"), tag.toString("base64"), body.toString("base64")].join(":");
 }
 
-export function decryptSecret(stored: string): string {
+export function decryptSecret(stored: string, envName: SecretKeyEnv = "XERO_TOKEN_KEY"): string {
   const [version, iv, tag, body] = stored.split(":");
   if (version !== VERSION || !iv || !tag || !body) throw new Error("Unrecognised secret format");
-  const decipher = createDecipheriv("aes-256-gcm", key(), Buffer.from(iv, "base64"));
+  const decipher = createDecipheriv("aes-256-gcm", key(envName), Buffer.from(iv, "base64"));
   decipher.setAuthTag(Buffer.from(tag, "base64"));
   return Buffer.concat([decipher.update(Buffer.from(body, "base64")), decipher.final()]).toString("utf8");
 }

@@ -1,6 +1,8 @@
 import { createServerSupabase } from "@/lib/supabase-server";
 import { STORES, shortStore, type StoreName } from "@/lib/vm-analytics/constants";
 import { londonISODate } from "@/lib/utils";
+import { truncTo } from "@/lib/vm-analytics/format";
+import { getWeeks } from "@/lib/vm-analytics/queries";
 import type { AnalystResult, StoreKey } from "./types";
 
 export const MAX_DAYS = 92;
@@ -58,8 +60,39 @@ export function checkWeeks(weeks: string[]): void {
   }
 }
 
+/** Cut (never round) to 2 decimals, as the dashboards do: 52.1999 → 52.19. */
 export function r2(n: number): number {
-  return Math.round(n * 100) / 100;
+  return truncTo(n, 2);
+}
+
+export function assertMonth(v: string): string {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) throw new Error(`month must be YYYY-MM, got "${v}".`);
+  return v;
+}
+
+/** The completed VM week a call is about, or a clear error when it isn't loaded. */
+export async function resolveVmWeek(weekStart: string): Promise<{ week: string; prev: string | null; notes: string[] }> {
+  assertIsoDate("weekStart", weekStart);
+  const week = mondayOf(weekStart);
+  const available = new Set((await getWeeks()).map((w) => w.week_start_iso));
+  if (!available.has(week)) {
+    throw new Error(`Week of ${week} is not in Vita Mojo yet (weeks load once they end; the latest is ${Array.from(available).sort().pop() ?? "none"}).`);
+  }
+  const prevIso = addDaysIso(week, -7);
+  const notes = week !== weekStart ? [`${weekStart} is not a Monday; used the week of ${week}.`] : [];
+  return { week, prev: available.has(prevIso) ? prevIso : null, notes };
+}
+
+export function intArg(v: unknown, fallback: number, min: number, max: number, label: string): number {
+  if (v == null || v === "") return fallback;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new Error(`${label} must be a whole number from ${min} to ${max}, got "${String(v)}".`);
+  return n;
+}
+
+export function boolArg(v: unknown, fallback = false): boolean {
+  if (v == null || v === "") return fallback;
+  return v === true || v === "true";
 }
 
 export function pctOf(part: number | null, whole: number | null): number | null {

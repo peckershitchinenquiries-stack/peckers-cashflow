@@ -63,7 +63,11 @@ function signedOutLoginPath(req: NextRequest, pathname: string): string {
 // JSON endpoints fetched by client components: a redirect to a login page would
 // hand fetch() an HTML document, so they get a JSON status instead.
 function isJsonApiPath(pathname: string): boolean {
-  return pathname === "/api/live-sales" || pathname.startsWith("/api/live-sales/");
+  return (
+    pathname === "/api/live-sales" ||
+    pathname.startsWith("/api/live-sales/") ||
+    pathname.startsWith("/api/ask/")
+  );
 }
 
 function isPublicPath(pathname: string): boolean {

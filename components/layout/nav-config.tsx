@@ -3,6 +3,7 @@ import {
   AlertIcon,
   CalendarIcon,
   ChartIcon,
+  ChatIcon,
   ClockIcon,
   GridIcon,
   HomeIcon,
@@ -40,6 +41,8 @@ export const adminNav: NavItem[] = [
   { href: "/cash-flow/history", label: "Payout History", icon: ListIcon, group: "Finance" },
   { href: "/ni-monthly", label: "NI (Monthly)", icon: CalendarIcon, group: "Finance" },
   { href: "/analytics", label: "Analytics", icon: ChartIcon, group: "Finance" },
+  // Appended after the bottom-bar picks below, which index this list by position.
+  { href: "/ask", label: "Ask", icon: ChatIcon },
   { href: "/settings", label: "Settings", icon: SettingsIcon },
 ];
 

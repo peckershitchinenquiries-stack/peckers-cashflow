@@ -18,6 +18,8 @@ import { getAppSettings } from "@/app/actions/settings";
 import { XeroConnectionCard, type XeroCardStatus, type XeroCardSync } from "@/components/settings/XeroConnectionCard";
 import { getXeroStatus } from "@/lib/integrations/xero";
 import { getXeroSyncSummary } from "@/lib/integrations/xero-sync";
+import { AiProviderCard, type AiProviderCardData } from "@/components/settings/AiProviderCard";
+import { getAskSettings, listProviderViews } from "@/lib/analyst/ask/config";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +36,11 @@ export default async function SettingsPage() {
     xeroStatus.state === "connected"
       ? await getXeroSyncSummary().catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }))
       : null;
+
+  // Same rule as the Xero card: the Pro project being unreachable must not take Settings down.
+  const aiProvider: AiProviderCardData = await Promise.all([listProviderViews(), getAskSettings()])
+    .then(([providers, askSettings]) => ({ state: "ok" as const, providers, settings: askSettings }))
+    .catch((err: unknown) => ({ state: "error" as const, message: err instanceof Error ? err.message : String(err) }));
 
   const [storesRes, adminsRes, auditRes, geofenceFailuresRes] = await Promise.all([
     supabase.from("stores").select("*").order("name"),
@@ -101,6 +108,7 @@ export default async function SettingsPage() {
         <CashFlowSettingsCard initial={settings} />
         <WeeklyReportSettingsCard initial={settings} />
         <XeroConnectionCard status={xeroStatus} sync={xeroSync} />
+        <AiProviderCard data={aiProvider} />
         <ShiftTimesSettingsCard stores={storesRes.data ?? []} />
         <StoresAdmin stores={storesRes.data ?? []} />
         <GeofenceFailuresList entries={geofenceFailuresRes.data ?? []} />

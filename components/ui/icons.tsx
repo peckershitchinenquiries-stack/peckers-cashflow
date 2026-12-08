@@ -317,3 +317,30 @@ export const ImageIcon = ({ size, ...p }: IconProps) => (
     <path d="M21 16l-5-5-9 9" />
   </svg>
 );
+
+export const ChatIcon = ({ size, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z" />
+    <path d="M8.5 11h.01M12 11h.01M15.5 11h.01" />
+  </svg>
+);
+
+export const SendIcon = ({ size, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M22 2L11 13" />
+    <path d="M22 2l-7 20-4-9-9-4 20-7z" />
+  </svg>
+);
+
+export const StopIcon = ({ size, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </svg>
+);
+
+export const RefreshIcon = ({ size, ...p }: IconProps) => (
+  <svg {...base(size, p)}>
+    <path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" />
+    <path d="M21 3v5h-5" />
+  </svg>
+);
