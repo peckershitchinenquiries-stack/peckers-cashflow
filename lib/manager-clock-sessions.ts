@@ -27,7 +27,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   deriveDayHeader,
-  sumSessionDeliveries,
+  planDeliveryTotalCorrection,
   type DeliveryCounts,
   type DerivedDayHeader,
 } from "@/lib/clock-sessions";
@@ -452,10 +452,10 @@ export async function setManagerSessionDeliveries(
 
 /**
  * Apply a DAY-level drop total a manager typed on Daily Approval onto a day
- * that may hold several shifts. Identical reasoning to applyDayDeliveryTotal
- * for employees: the approver is correcting the day, not a shift, so the
- * difference is settled on the day's LAST shift and the earlier ones keep what
- * was recorded at the time.
+ * that may hold several shifts (see planDeliveryTotalCorrection). The drops can
+ * sit on any of them — a manager's own clock-out, or a deliveries-only row
+ * stamped at 12:00 — so the difference is taken from whichever shifts hold it,
+ * latest first, and approved shifts are left alone.
  *
  * Returns false when the day has no sessions at all (a pre-031 row); the caller
  * falls back to writing the header directly.
@@ -479,21 +479,17 @@ export async function applyManagerDayDeliveryTotal(
     );
   }
 
-  const last = sessions[sessions.length - 1];
-  const rest = sumSessionDeliveries(sessions.slice(0, -1));
-
-  // Never let the remainder go negative — lowering a day total below what the
-  // earlier shifts already hold would credit a negative drop against the day.
-  const remainder: DeliveryCounts = {
-    short: total.short == null ? null : Math.max(0, total.short - (rest.short ?? 0)),
-    long: total.long == null ? null : Math.max(0, total.long - (rest.long ?? 0)),
-    extraShort: Math.max(0, total.extraShort - rest.extraShort),
-    extraLong: Math.max(0, total.extraLong - rest.extraLong),
-    extraShortReason: total.extraShortReason,
-    extraLongReason: total.extraLongReason,
-  };
-
-  await setManagerSessionDeliveries(supabase, last.id, remainder);
+  const patches = planDeliveryTotalCorrection(
+    sessions.map((s) => ({ ...s, approved: Boolean(s.deliveries_approved) })),
+    total,
+  );
+  for (const p of patches) {
+    const { error } = await supabase
+      .from("manager_clock_sessions")
+      .update(p.update)
+      .eq("id", p.id);
+    if (error) throw new Error(error.message);
+  }
   return true;
 }
 
