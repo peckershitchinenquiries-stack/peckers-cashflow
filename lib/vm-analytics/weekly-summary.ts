@@ -174,7 +174,7 @@ export function calculateStoreContribution(
 /**
  * Calculate Net Margin metrics
  *
- * Net Margin = Store Contribution - Aggregator Costs
+ * Net Margin = Store Contribution - Aggregator Costs - Marketing
  * Net Margin % = Net Margin / GROSS SALES (not NET SALES)
  * (No budget/variance for this metric)
  */
@@ -184,7 +184,8 @@ export function calculateNetMargin(
   inputs: WeeklySummaryInputs,
 ): { net_margin: number; net_margin_pct: number } {
   const aggregatorCosts = toNum(inputs.aggregator_costs) || 0;
-  const netMargin = storeContribution - aggregatorCosts;
+  const marketing = toNum(inputs.marketing) || 0;
+  const netMargin = storeContribution - aggregatorCosts - marketing;
   const netMarginPct = grossSales > 0 ? netMargin / grossSales : 0;
 
   return {
