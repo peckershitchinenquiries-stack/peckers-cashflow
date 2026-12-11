@@ -119,6 +119,94 @@ type SessionDeliveryRow = {
   extra_long_reason?: string | null;
 };
 
+const CORRECTABLE_DELIVERY_FIELDS = [
+  { key: "short", column: "short_deliveries_count", reason: null, label: "short" },
+  { key: "long", column: "long_deliveries_count", reason: null, label: "long" },
+  {
+    key: "extraShort",
+    column: "extra_short_deliveries",
+    reason: { key: "extraShortReason", column: "extra_short_reason" },
+    label: "extra short",
+  },
+  {
+    key: "extraLong",
+    column: "extra_long_deliveries",
+    reason: { key: "extraLongReason", column: "extra_long_reason" },
+    label: "extra long",
+  },
+] as const;
+
+/** Column updates for one session, produced by planDeliveryTotalCorrection. */
+export type SessionDeliveryPatch = {
+  id: string;
+  update: Record<string, number | string | null>;
+};
+
+/**
+ * Move a set of shifts to a corrected DAY total, changing each shift only as
+ * far as needed. A reduction comes off the latest shifts first and an increase
+ * lands on the latest, so the day sums to exactly what the approver typed.
+ *
+ * Settling the whole total on the last shift alone (the old rule) clamped at
+ * zero: drops recorded on an earlier shift could never be lowered, and the
+ * approval went through with the uncorrected count.
+ *
+ * Approved shifts are never rewritten — they are already on the payout. A total
+ * that can't be reached without them throws rather than silently falling short.
+ */
+export function planDeliveryTotalCorrection(
+  sessions: Array<SessionDeliveryRow & { id: string; approved: boolean }>,
+  total: DeliveryCounts,
+): SessionDeliveryPatch[] {
+  const editable = sessions.filter((s) => !s.approved);
+  const patches = new Map<string, SessionDeliveryPatch["update"]>();
+
+  for (const field of CORRECTABLE_DELIVERY_FIELDS) {
+    const target = total[field.key];
+    if (target == null) continue;
+    const valueOf = (s: SessionDeliveryRow) => Number(s[field.column]) || 0;
+    const delta = target - sessions.reduce((sum, s) => sum + valueOf(s), 0);
+    if (delta === 0) continue;
+
+    if (editable.length === 0) {
+      throw new Error(
+        "Those deliveries are on a shift that's already approved. Undo the approval on the day's row to change them.",
+      );
+    }
+
+    const next = new Map<string, number>();
+    if (delta > 0) {
+      const last = editable[editable.length - 1];
+      next.set(last.id, valueOf(last) + delta);
+    } else {
+      let toRemove = -delta;
+      for (const s of [...editable].reverse()) {
+        if (toRemove === 0) break;
+        const taken = Math.min(toRemove, valueOf(s));
+        if (taken > 0) next.set(s.id, valueOf(s) - taken);
+        toRemove -= taken;
+      }
+      if (toRemove > 0) {
+        throw new Error(
+          `Can't lower the ${field.label} deliveries to ${target} — ${target + toRemove} are on a shift that's already approved. Undo the approval on the day's row first.`,
+        );
+      }
+    }
+
+    for (const [id, value] of next) {
+      const update = patches.get(id) ?? {};
+      update[field.column] = value;
+      if (field.reason) {
+        const own = sessions.find((s) => s.id === id)?.[field.reason.column] ?? null;
+        update[field.reason.column] = value > 0 ? total[field.reason.key] ?? own : null;
+      }
+      patches.set(id, update);
+    }
+  }
+
+  return Array.from(patches, ([id, update]) => ({ id, update }));
+}
+
 /** The approval a shift carries (migration 035). */
 type SessionApprovalRow = {
   hours_approved?: boolean | null;
@@ -442,11 +530,13 @@ function assertSingleStoreDay(
  * Apply a DAY-level delivery total that a manager typed (Daily Approval, the
  * Rota's delivery modal) onto a day that may hold several shifts.
  *
- * The manager is correcting the day, not a shift — they have no per-shift view
- * — so the difference is settled on the day's LAST shift and the earlier ones
- * are left exactly as the driver recorded them. That keeps the day's sum equal
- * to what the manager typed (which is the number they will check afterwards)
- * while preserving the per-shift detail that is actually known to be right.
+ * The manager is correcting the day, not a shift, so the difference is taken
+ * from whichever shifts hold the drops, latest first (see
+ * planDeliveryTotalCorrection). The day then sums to exactly what they typed.
+ *
+ * `lockApproved` leaves signed-off shifts untouched — Daily Approval sets it so
+ * a correction can't rewrite a shift already on the payout. The Rota's edit
+ * does not, keeping its existing reach over an approved day.
  *
  * Returns false when the day has no sessions at all (a pre-029 row); the caller
  * falls back to writing the header directly, as it always did.
@@ -455,28 +545,20 @@ export async function applyDayDeliveryTotal(
   supabase: SupabaseClient,
   clockEventId: string,
   total: DeliveryCounts,
+  opts: { lockApproved?: boolean } = {},
 ): Promise<boolean> {
   const sessions = await sessionsForEvent(supabase, clockEventId);
   if (sessions.length === 0) return false;
   assertSingleStoreDay(sessions, "the delivery counts");
 
-  const last = sessions[sessions.length - 1];
-  const others = sessions.slice(0, -1);
-  const rest = sumSessionDeliveries(others);
-
-  // Never let the remainder go negative: a manager lowering the day total below
-  // what the earlier shifts already hold would otherwise credit a negative drop
-  // against the day — and so against the driver's pay.
-  const remainder: DeliveryCounts = {
-    short: total.short == null ? null : Math.max(0, total.short - (rest.short ?? 0)),
-    long: total.long == null ? null : Math.max(0, total.long - (rest.long ?? 0)),
-    extraShort: Math.max(0, total.extraShort - rest.extraShort),
-    extraLong: Math.max(0, total.extraLong - rest.extraLong),
-    extraShortReason: total.extraShortReason,
-    extraLongReason: total.extraLongReason,
-  };
-
-  await setSessionDeliveries(supabase, last.id, remainder);
+  const patches = planDeliveryTotalCorrection(
+    sessions.map((s) => ({ ...s, approved: !!opts.lockApproved && Boolean(s.hours_approved) })),
+    total,
+  );
+  for (const p of patches) {
+    const { error } = await supabase.from("clock_sessions").update(p.update).eq("id", p.id);
+    if (error) throw new Error(error.message);
+  }
   return true;
 }
 

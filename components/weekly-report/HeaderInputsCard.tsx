@@ -115,7 +115,7 @@ export function HeaderInputsCard({
           disabled={readOnly}
           {...select}
           onChange={set("marketing")}
-          hint="Informational — not deducted anywhere"
+          hint="Deducted from net margin"
         />
         {showMeppershall && (
           <Input
