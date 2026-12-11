@@ -5,6 +5,7 @@ import { listBriefs, type BriefSummary } from "@/lib/analyst/ask/chats";
 import { getAskSettings, getProviderModel } from "@/lib/analyst/ask/config";
 import { PROVIDER_LABEL } from "@/lib/ai/errors";
 import { quickMenu } from "@/lib/analyst/ask/quick-answers";
+import { weekContext } from "@/lib/analyst/ask/prompts";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function AskPage() {
   return (
     <div>
       <PageHeader title="Ask" description="The AI Analyst: chat about the business, and saved weekly briefs." />
-      <AskView initialBriefs={briefs} loadError={loadError} providerLabel={providerLabel} quickQuestions={quickMenu()} />
+      <AskView initialBriefs={briefs} briefWeek={weekContext().lastWorkWeek.start} loadError={loadError} providerLabel={providerLabel} quickQuestions={quickMenu()} />
     </div>
   );
 }

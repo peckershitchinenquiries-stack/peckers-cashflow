@@ -9,6 +9,7 @@ import { getAskSettings, getProviderCredentials, type AskSettings } from "./conf
 import { analystAgentTools, viewCatalogue } from "./tools";
 import { systemStable, systemVolatile } from "./prompts";
 import { checkLimits, logUsage } from "./usage";
+import { unsupportedFigures, unsupportedNote } from "./figure-check";
 
 // About 4k output per call (thinking included) keeps chat answers short and fast.
 export const CHAT_LIMITS: AgentLimits = { maxRounds: 8, maxTokensPerCall: 4_096, maxTokensPerAnswer: 16_000 };
@@ -144,14 +145,25 @@ export type RunParams = {
 /** Runs the agent with the analyst tools and the standard system prompt. */
 export async function runAnalyst(p: RunParams): Promise<{ outcome: AgentOutcome; finished: Finished; latencyMs: number }> {
   const started = Date.now();
+  const volatile = systemVolatile();
+  // What the model was shown this turn: the only place an answer's figures may come from.
+  const seen: string[] = [];
+  const tools = analystAgentTools().map((t) => ({
+    ...t,
+    run: async (input: Record<string, unknown>, signal: AbortSignal) => {
+      const out = await t.run(input, signal);
+      if (!out.isError) seen.push(out.content);
+      return out;
+    },
+  }));
   const outcome = await runAgent({
     provider: p.ready.provider,
     apiKey: p.ready.apiKey,
     model: p.ready.model,
     systemStable: systemStable(p.ready.settings.businessBrief, await viewCatalogue()),
-    systemVolatile: systemVolatile(),
+    systemVolatile: volatile,
     history: p.history,
-    tools: analystAgentTools(),
+    tools,
     limits: p.limits,
     effort: "low",
     signal: p.signal,
@@ -159,7 +171,13 @@ export async function runAnalyst(p: RunParams): Promise<{ outcome: AgentOutcome;
   });
   const latencyMs = Date.now() - started;
   const deadlineHit = p.signal.aborted && latencyMs >= RUN_DEADLINE_MS - 1000;
-  return { outcome, finished: settle(outcome, deadlineHit), latencyMs };
+  const finished = settle(outcome, deadlineHit);
+  if (finished.status === "complete") {
+    const sources = [...seen, ...p.history.map((m) => m.text), volatile, p.ready.settings.businessBrief ?? ""];
+    const bad = unsupportedFigures(outcome.text, sources);
+    if (bad.length) finished.content += `\n\n${unsupportedNote(bad)}`;
+  }
+  return { outcome, finished, latencyMs };
 }
 
 export async function recordRun(

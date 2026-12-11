@@ -85,7 +85,8 @@ export async function collectBrief(w: WeekContext, emit: (e: AgentEvent) => void
       list.map(async (p) => {
         emit({ type: "tool", name: p.tool, status: "running", label: p.label });
         const started = Date.now();
-        const { result, cached } = await cachedRun(p.tool, toolKind(p.tool) ?? "none", p.input);
+        // Always a live read: a Refresh must show edits made since the last run. The cache is still updated for chat.
+        const { result, cached } = await cachedRun(p.tool, toolKind(p.tool) ?? "none", p.input, { fresh: true });
         toolsUsed.push({ name: p.tool, ok: result.ok, ms: Date.now() - started, cached, input: p.input });
         emit({ type: "tool", name: p.tool, status: result.ok ? "done" : "error", cached, label: p.label });
         return [p.key, result] as const;
@@ -172,7 +173,7 @@ Rules:
 
 Reply with JSON only, no other text:
 {"headline": "...", "insights": {"<id>": "...", ...}}
-- headline: ONE sentence, at most 30 words: how the week went for net profit and its main reason.
+- headline: ONE sentence, at most 30 words: how the week went for net margin and its main reason. The figure is called "net margin" (as in the Weekly Report), never "profit" or "net profit".
 - insights: one entry for EVERY id listed under "Insights to word". Each is the given line said more plainly, ONE sentence of at most 25 words. Keep the line's point: what changed and against what (last week, last year or usual), with the change figure from its facts. Do not just restate a total.`;
 
 export type WordingOutcome = {

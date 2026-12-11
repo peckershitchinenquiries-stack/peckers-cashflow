@@ -82,7 +82,7 @@ function buildContext(inp: BriefInputs) {
     const s = storeName(pw.store);
     if (s) pnlRows.set(`${s}|${pw.week}`, pw);
   }
-  // A P&L counts only when its net profit is a real number; a half-filled report can carry gaps.
+  // A P&L counts only when its net margin is a real number; a half-filled report can carry gaps.
   const pnl = (s: StoreName, wk: string) => {
     const p = pnlRows.get(`${s}|${wk}`)?.pnl ?? null;
     return p && [p.net_sales, p.labour, p.aggregator_costs, p.net_margin].every((v) => typeof v === "number" && Number.isFinite(v)) ? p : null;
@@ -206,7 +206,7 @@ function buildContext(inp: BriefInputs) {
 
 type Driver = { key: string; effect: number; text: string };
 
-/** Which line moved net profit most against its usual. The four effects add up to the profit change. */
+/** Which line moved net margin most against its usual. The four effects add up to the net margin change. */
 function profitDrivers(ctx: InsightContext, s: StoreName): Driver[] {
   const st = ctx.story[s];
   const u = (pick: (p: NonNullable<ProfitWeek["pnl"]>) => number) => ctx.usualOf(s, pick).value;
@@ -257,10 +257,10 @@ function buildWarnings(ctx: InsightContext, attendance: AttendanceIssuesData | n
     const worst = profitDrivers(ctx, s)[0];
     const cause = worst && worst.effect < 0 ? `, mainly because ${worst.text}` : "";
     out.push({
-      id: `profit_${s}`,
+      id: `margin_${s}`,
       kind: "profit",
       store: s,
-      text: `${s === "Both stores" ? "Net profit across both stores" : `${s} net profit`} was ${gbp(st.netProfit)}, against a usual ${gbp(st.usualNetProfit)} (average of ${plural(st.usualWeeks, "week")})${cause}.`,
+      text: `${s === "Both stores" ? "Net margin across both stores" : `${s} net margin`} was ${gbp(st.netProfit)} (${pct(st.netMarginPct)} of gross sales), against a usual ${gbp(st.usualNetProfit)} (average of ${plural(st.usualWeeks, "week")})${cause}.`,
     });
   }
 
@@ -292,7 +292,7 @@ function buildWarnings(ctx: InsightContext, attendance: AttendanceIssuesData | n
       id: "approval",
       kind: "approval",
       store: "Both stores",
-      text: `${plural(total, "day")} still unapproved for the week${split ? ` (${split})` : ""}, so wages and profit can still change.`,
+      text: `${plural(total, "day")} still unapproved for the week${split ? ` (${split})` : ""}, so wages and net margin can still change.`,
     });
   }
   return out;
@@ -416,21 +416,21 @@ const storeProfitGap: InsightSource = (ctx) => {
   const main = top.delta < 0 ? drivers[0] : drivers[drivers.length - 1];
   return [
     insight({
-      id: "store_profit",
+      id: "store_margin",
       delta: top.delta,
       goodWhenUp: true,
       figure: signedGbp(top.delta),
-      fallback: `${top.s} made ${gbp(Math.abs(top.delta))} ${top.delta < 0 ? "less" : "more"} net profit than usual (${gbp(top.st.netProfit)} against ${gbp(top.st.usualNetProfit)}).`,
+      fallback: `${top.s} net margin was ${gbp(Math.abs(top.delta))} ${top.delta < 0 ? "below" : "above"} usual (${gbp(top.st.netProfit)} against ${gbp(top.st.usualNetProfit)}).`,
       facts: [
-        `${top.s} net profit ${gbp(top.st.netProfit)}`,
+        `${top.s} net margin ${gbp(top.st.netProfit)} (${pct(top.st.netMarginPct)} of gross sales)`,
         `usual ${gbp(top.st.usualNetProfit)} (average of ${plural(top.st.usualWeeks, "week")})`,
         `change ${signedGbp(top.delta)}`,
         ...(main ? [`biggest reason: ${main.text}`] : []),
       ],
       detail: {
-        headers: ["Line", "Effect on profit vs usual"],
+        headers: ["Line", "Effect on net margin vs usual"],
         rows: drivers.map((d) => [d.text.replace(/^\w/, (c) => c.toUpperCase()), signedGbp(d.effect)]),
-        note: `${top.s}. The four effects add up to the change in net profit against its usual.`,
+        note: `${top.s}. The four effects add up to the change in net margin against its usual.`,
       },
     }),
   ];
@@ -510,12 +510,12 @@ function defaultHeadline(story: Record<StoreName, MoneyStory>): string {
   const sales = `Both stores took ${gbp(both.netSales)} in net sales${both.salesWowPct != null ? ` (${signedPct(both.salesWowPct)} on last week)` : ""}`;
   const vsUsual = (s: MoneyStory) =>
     s.usualNetProfit != null && s.netProfit != null ? `, ${s.netProfit >= s.usualNetProfit ? "above" : "below"} the usual ${gbp(s.usualNetProfit)}` : "";
-  if (both.netProfit != null) return `${sales} and kept ${gbp(both.netProfit)} net profit (${pct(both.netMarginPct)} of gross sales)${vsUsual(both)}.`;
+  if (both.netProfit != null) return `${sales}, with a net margin of ${gbp(both.netProfit)} (${pct(both.netMarginPct)} of gross sales)${vsUsual(both)}.`;
   const withProfit = SHOPS.filter((s) => story[s].netProfit != null);
   const without = SHOPS.filter((s) => story[s].netProfit == null);
-  if (!withProfit.length) return `${sales}; there is no Weekly Report profit for the week yet.`;
-  const kept = withProfit.map((s) => `${s} kept ${gbp(story[s].netProfit)} net profit${vsUsual(story[s])}`).join(" and ");
-  return `${sales}; ${kept}, while ${without.join(" and ")} has no Weekly Report profit yet.`;
+  if (!withProfit.length) return `${sales}; there is no Weekly Report net margin for the week yet.`;
+  const kept = withProfit.map((s) => `${s} net margin was ${gbp(story[s].netProfit)} (${pct(story[s].netMarginPct)} of gross sales)${vsUsual(story[s])}`).join(" and ");
+  return `${sales}; ${kept}, while ${without.join(" and ")} has no Weekly Report net margin yet.`;
 }
 
 function buildNotes(inp: BriefInputs, story: Record<StoreName, MoneyStory>, labour: LabourData | null): string[] {
@@ -524,7 +524,7 @@ function buildNotes(inp: BriefInputs, story: Record<StoreName, MoneyStory>, labo
     if (!res.ok) notes.push(`${res.tool} could not load (${res.error}); figures that depend on it are left blank.`);
   }
   if (inp.results.profit?.ok) {
-    for (const s of SHOPS) if (story[s].netProfit == null) notes.push(`${s}: no complete Weekly Report for this week yet, so its net profit and margin are blank.`);
+    for (const s of SHOPS) if (story[s].netProfit == null) notes.push(`${s}: no complete Weekly Report for this week yet, so its net margin is blank.`);
   }
   for (const s of SHOPS) {
     if (story[s].reportStatus === "draft") notes.push(`${s} Weekly Report is still a draft, so its figures can change.`);
@@ -565,7 +565,7 @@ export function buildOutcome(inp: BriefInputs): Outcome {
  */
 export function wordingBlock(o: Outcome, weekLabel: string): string {
   const line = (s: MoneyStory) =>
-    `${s.store}: net sales ${gbp(s.netSales)} (vs last week ${signedPct(s.salesWowPct)}; vs last year ${signedPct(s.salesYoyPct)}); wages ${gbp(s.wages)} (${pct(s.wagesPct)} of net sales${s.budgetPct ? `; budget ${pct(s.budgetPct)}` : ""}); aggregator commission ${gbp(s.aggregator)}; other costs ${gbp(s.otherCosts)}; net profit ${gbp(s.netProfit)} (usual ${gbp(s.usualNetProfit)}); net margin ${pct(s.netMarginPct)} of gross sales; Post Office draw ${gbp(s.postOfficeDraw)} (usual ${gbp(s.usualDraw)}).`;
+    `${s.store}: net sales ${gbp(s.netSales)} (vs last week ${signedPct(s.salesWowPct)}; vs last year ${signedPct(s.salesYoyPct)}); wages ${gbp(s.wages)} (${pct(s.wagesPct)} of net sales${s.budgetPct ? `; budget ${pct(s.budgetPct)}` : ""}); aggregator commission ${gbp(s.aggregator)}; other costs ${gbp(s.otherCosts)}; net margin ${gbp(s.netProfit)} (${pct(s.netMarginPct)} of gross sales; usual ${gbp(s.usualNetProfit)}); Post Office draw ${gbp(s.postOfficeDraw)} (usual ${gbp(s.usualDraw)}).`;
   return [
     `Week: ${weekLabel}.`,
     "",

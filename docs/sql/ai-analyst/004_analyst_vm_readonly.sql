@@ -416,7 +416,9 @@ begin
   end if;
 end $$;
 
-alter role analyst_vm_reader nocreatedb nocreaterole nosuperuser noreplication nobypassrls noinherit;
+-- Its attributes are set by CREATE ROLE above and verified by the self-check below. Not re-stated with
+-- ALTER ROLE: on Supabase the SQL editor's postgres user is not a superuser, and Postgres refuses a
+-- non-superuser naming SUPERUSER / REPLICATION / BYPASSRLS in ALTER ROLE, even to turn them off.
 alter role analyst_vm_reader set default_transaction_read_only = on;
 alter role analyst_vm_reader set statement_timeout = '5s';
 alter role analyst_vm_reader set idle_in_transaction_session_timeout = '10s';

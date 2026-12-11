@@ -22,6 +22,8 @@ type LabourWeek = {
   revenue_source: "vm" | "cash_sheet" | null;
   labour_pct: number | null;
   budget_pct: number | null;
+  /** labour_pct − budget_pct, in percentage points; positive = over budget. */
+  vs_budget_pts: number | null;
   breakdown: { ni: number; cash: number; delivery: number; managers: number; cover_drivers: number };
   paid_hours: number;
   rota_hours: number;
@@ -45,6 +47,7 @@ function weekOf(r: LabourWeekRow, budget: number | undefined, label: string): La
     revenue_source: r.revenue_source,
     labour_pct: r.labour_pct,
     budget_pct: budget ?? null,
+    vs_budget_pts: budget != null && r.labour_pct != null ? r2(r.labour_pct - budget) : null,
     breakdown: {
       ni: r.ni_cost,
       cash: r.cash_cost,

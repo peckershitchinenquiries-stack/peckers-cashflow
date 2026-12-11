@@ -22,7 +22,7 @@ export type MoneyStory = {
   wagesPct: number | null;
   budgetPct: number | null;
   aggregator: number | null;
-  /** Food and stock, occupancy, packaging, marketing: net sales − wages − aggregator − net profit. */
+  /** Food and stock, occupancy, packaging, marketing: net sales − wages − aggregator − net margin. */
   otherCosts: number | null;
   netProfit: number | null;
   /** Of GROSS sales, as the Weekly Report measures it. */
@@ -99,7 +99,7 @@ export function briefToText(b: BriefV2): string {
   const lines: string[] = [`Weekly brief — work week ${dayLabel(b.week.start)}–${dayLabel(b.week.end)}`, "", b.headline, ""];
   for (const s of b.stores) {
     lines.push(
-      `${s.store}: net sales ${gbp(s.netSales)} (vs last week ${signedPct(s.salesWowPct)}, vs last year ${signedPct(s.salesYoyPct)}); wages ${gbp(s.wages)}${s.wagesPct != null ? ` (${pct(s.wagesPct)})` : ""}; aggregator commission ${gbp(s.aggregator)}; other costs ${gbp(s.otherCosts)}; net profit ${gbp(s.netProfit)} (${pct(s.netMarginPct)} of gross); Post Office draw ${gbp(s.postOfficeDraw)}.`,
+      `${s.store}: net sales ${gbp(s.netSales)} (vs last week ${signedPct(s.salesWowPct)}, vs last year ${signedPct(s.salesYoyPct)}); wages ${gbp(s.wages)}${s.wagesPct != null ? ` (${pct(s.wagesPct)})` : ""}; aggregator commission ${gbp(s.aggregator)}; other costs ${gbp(s.otherCosts)}; net margin ${gbp(s.netProfit)} (${pct(s.netMarginPct)} of gross sales); Post Office draw ${gbp(s.postOfficeDraw)}.`,
     );
   }
   if (b.warnings.length) lines.push("", "Warnings:", ...b.warnings.map((w) => `- ${w.text}`));

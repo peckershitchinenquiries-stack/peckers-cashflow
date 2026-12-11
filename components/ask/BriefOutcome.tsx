@@ -54,13 +54,13 @@ const TILES: Tile[] = [
   { label: "Aggregator commission", value: (s) => gbp(s.aggregator) },
   { label: "Other costs", value: (s) => gbp(s.otherCosts), sub: () => "food, packaging, occupancy, marketing" },
   {
-    label: "What's left (net profit)",
+    label: "What's left (net margin)",
     value: (s) => gbp(s.netProfit),
     strong: true,
     sub: (s) =>
       s.netProfit == null ? null : (
         <>
-          {pct(s.netMarginPct)} margin of gross
+          {pct(s.netMarginPct)} of gross sales
           {s.usualNetProfit != null && (
             <>
               {" · usual "}
@@ -105,11 +105,11 @@ type Metric = "profit" | "margin";
 
 function TrendChart({ trend, stores }: { trend: BriefV2["trend"]; stores: MoneyStory[] }) {
   const options = (["Both stores", "Hitchin", "Stevenage"] as StoreName[]).filter((s) => trend[s]?.length);
-  // Start on the series with the most weeks of profit, both stores on a tie.
+  // Start on the series with the most weeks of net margin, both stores on a tie.
   const filled = (s: StoreName) => (trend[s] ?? []).filter((p) => p.netProfit != null).length;
   const [store, setStore] = React.useState<StoreName | undefined>(() => [...options].sort((a, b) => filled(b) - filled(a))[0]);
   const [metric, setMetric] = React.useState<Metric>("profit");
-  if (!store) return <p className="text-sm text-text-muted">No Weekly Report profit in the last weeks, so there is no trend to show.</p>;
+  if (!store) return <p className="text-sm text-text-muted">No Weekly Report net margin in the last weeks, so there is no trend to show.</p>;
 
   const points: TrendPoint[] = trend[store] ?? [];
   const valueOf = (p: TrendPoint) => (metric === "profit" ? p.netProfit : p.netMarginPct);
@@ -136,13 +136,13 @@ function TrendChart({ trend, stores }: { trend: BriefV2["trend"]; stores: MoneyS
         ))}
         <span className="mx-1 h-4 w-px bg-border" aria-hidden />
         <button type="button" className={chip(metric === "profit")} onClick={() => setMetric("profit")} aria-pressed={metric === "profit"}>
-          Net profit £
+          Net margin £
         </button>
         <button type="button" className={chip(metric === "margin")} onClick={() => setMetric("margin")} aria-pressed={metric === "margin"}>
           Net margin %
         </button>
       </div>
-      <div className="relative" role="img" aria-label={`${store} ${metric === "profit" ? "net profit" : "net margin"} by week: ${points.map((p) => `${shortDay(p.week)} ${fmt(valueOf(p))}`).join(", ")}`}>
+      <div className="relative" role="img" aria-label={`${store} net margin ${metric === "profit" ? "£" : "%"} by week: ${points.map((p) => `${shortDay(p.week)} ${fmt(valueOf(p))}`).join(", ")}`}>
         <div className="relative flex items-stretch gap-1 sm:gap-2" style={{ height: H + 36 }}>
           {usual != null && (
             <div className="absolute left-0 right-0 border-t border-dashed border-text-muted/60 z-10 pointer-events-none" style={{ top: 18 + y(usual) }}>
@@ -253,9 +253,9 @@ const PER_STORE_ROWS: Array<[string, (s: MoneyStory) => string]> = [
   ["Labour budget %", (s) => pct(s.budgetPct)],
   ["Aggregator commission", (s) => gbp(s.aggregator)],
   ["Other costs", (s) => gbp(s.otherCosts)],
-  ["Net profit", (s) => gbp(s.netProfit)],
-  ["Usual net profit", (s) => gbp(s.usualNetProfit)],
-  ["Net margin % (of gross)", (s) => pct(s.netMarginPct)],
+  ["Net margin £", (s) => gbp(s.netProfit)],
+  ["Net margin % (of gross sales)", (s) => pct(s.netMarginPct)],
+  ["Usual net margin £", (s) => gbp(s.usualNetProfit)],
   ["Post Office draw", (s) => gbp(s.postOfficeDraw)],
   ["Usual Post Office draw", (s) => gbp(s.usualDraw)],
   ["Weekly Report", (s) => s.reportStatus ?? "—"],
@@ -279,7 +279,7 @@ export function BriefOutcome({ brief }: { brief: BriefV2 }) {
       </section>
 
       <section>
-        <Heading>Net profit trend</Heading>
+        <Heading>Net margin trend</Heading>
         <TrendChart trend={brief.trend} stores={brief.stores} />
       </section>
 
@@ -300,7 +300,7 @@ export function BriefOutcome({ brief }: { brief: BriefV2 }) {
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-success">Nothing to warn about: labour, net profit and the Post Office draw are within their usual range, and every day is approved.</p>
+          <p className="text-sm text-success">Nothing to warn about: labour, net margin and the Post Office draw are within their usual range, and every day is approved.</p>
         )}
       </section>
 
@@ -334,7 +334,7 @@ export function BriefOutcome({ brief }: { brief: BriefV2 }) {
               <Heading>Per store</Heading>
               <DetailTable headers={["", ...brief.stores.map((s) => s.store)]} rows={PER_STORE_ROWS.map(([label, f]) => [label, ...brief.stores.map(f)])} />
               <p className="text-[11px] text-text-muted mt-1.5">
-                Other costs = net sales − wages − aggregator commission − net profit (food and stock, packaging, occupancy, marketing). Usual = average of the earlier weeks with a Weekly Report, or of earlier payouts.
+                Other costs = net sales − wages − aggregator commission − net margin (food and stock, packaging, occupancy, marketing). Usual = average of the earlier weeks with a Weekly Report, or of earlier payouts.
               </p>
             </section>
             <Markdown text={brief.tables} />

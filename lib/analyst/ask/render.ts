@@ -71,7 +71,7 @@ export function salesTable(d: SalesData): string {
   const row = (label: string, f: SalesData["total"]) => [label, gbp(f.net_sales), num(f.orders), gbp(f.aov), pct(f.delivery_pct), pct(f.in_store_pct)];
   const rows = d.by_store.map((s) => row(s.store, s));
   if (d.by_store.length > 1) rows.push(row("**Both stores**", d.total));
-  return table(["Store", "Net sales", "Orders", "AOV", "Delivery %", "In-store %"], rows, ["l", "r", "r", "r", "r", "r"]);
+  return table(["Store", "Net sales", "Orders", "AOV", "Delivery % of sales", "In-store % of sales"], rows, ["l", "r", "r", "r", "r", "r"]);
 }
 
 export function todayTable(d: TodaySoFarData): string {
@@ -114,7 +114,7 @@ export function profitTable(d: ProfitData): string {
       return [day(w.week), name, w.status ?? DASH, gbp(p.net_sales), gbp(p.labour), pct(p.labour_pct), pct(p.labour_budget_pct || null), gbp(p.aggregator_costs), gbp(p.net_margin), pct(p.net_margin_pct_of_gross)];
     });
   return table(
-    ["Week of", "Store", "Report", "Net sales", "Wages", "Wages %", "Budget %", "Aggregator", "Net profit", "Net margin % (of gross)"],
+    ["Week of", "Store", "Report", "Net sales", "Wages", "Wages %", "Budget %", "Aggregator", "Net margin £", "Net margin % (of gross sales)"],
     rows,
     ["l", "l", "l", "r", "r", "r", "r", "r", "r", "r"],
   );

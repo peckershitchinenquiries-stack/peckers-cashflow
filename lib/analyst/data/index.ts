@@ -42,7 +42,7 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "get_channel_split",
-    description: "Net sales and orders by channel (own delivery, Deliveroo, Uber Eats, Just Eat, kiosk, till, click & collect) for whole weeks.",
+    description: "Net sales and orders by channel (own delivery, Deliveroo, Uber Eats, Just Eat, kiosk, till, click & collect) for whole weeks, plus vs_previous: each channel and group against the same number of weeks just before, with change in £, % and orders, ranked, and the biggest riser / faller. Use for 'which channel grew most'.",
     input: "range",
     run: (raw) => getChannelSplit({ store: parseStoreKey(raw.store), from: str(raw, "from"), to: str(raw, "to") }),
   },
@@ -60,7 +60,7 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "get_labour",
-    description: "Weekly labour cost, labour % of net sales and budget %, per store, for completed weeks.",
+    description: "Weekly labour cost, labour % of net sales, budget % and vs_budget_pts (labour % minus budget %, positive = over budget), per store, for completed weeks.",
     input: "range",
     run: (raw) => getLabour({ store: parseStoreKey(raw.store), from: str(raw, "from"), to: str(raw, "to") }),
   },
@@ -96,7 +96,7 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "get_attendance_issues",
-    description: "Attendance health for a range (up to 31 days): attendance days, people, hours, unapproved days, auto clock-outs, manual entries and booked rota shifts nobody clocked in for, with counts per store and overall, and the lists.",
+    description: "Attendance health for a range (up to 31 days): attendance days, people, hours, unapproved days, auto clock-outs, manual entries and booked rota shifts nobody clocked in for, with counts per store and overall, by_person counts (who was auto clocked out most), and the lists.",
     input: "range",
     run: (raw) => getAttendanceIssues({ store: parseStoreKey(raw.store), from: str(raw, "from"), to: str(raw, "to") }),
   },

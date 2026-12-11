@@ -22,6 +22,8 @@ type Pnl = {
   labour: number;
   labour_pct: number;
   labour_budget_pct: number;
+  /** labour_pct − labour_budget_pct, in percentage points; positive = over budget. */
+  labour_vs_budget_pts: number;
   occupancy: number;
   packaging: number;
   marketing: number;
@@ -59,6 +61,7 @@ function pnlOf(sales: SalesData, inputs: WeeklySummaryInputs): Pnl {
     labour: r2(m("Labour")?.actual ?? 0),
     labour_pct: pct(m("Labour")?.actual_pct),
     labour_budget_pct: pct(m("Labour")?.budget_pct),
+    labour_vs_budget_pts: r2(pct(m("Labour")?.actual_pct) - pct(m("Labour")?.budget_pct)),
     occupancy: r2(m("Occupancy Costs")?.actual ?? 0),
     packaging: r2(m("Packaging Costs")?.actual ?? 0),
     marketing: r2(m("Marketing")?.actual ?? 0),

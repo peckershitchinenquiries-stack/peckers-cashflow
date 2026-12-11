@@ -297,6 +297,8 @@ export type AttendanceIssuesData = {
   missed_checked: boolean;
   counts: IssueCounts[];
   missed_by_store: Array<{ store: string | null; all_stores: boolean; missed_shifts: number }>;
+  /** Per-person counts, so "who was auto clocked out most" is read off, never counted by hand. */
+  by_person: Array<{ name: string; person_type: string; auto_clock_outs: number; manual_entries: number; unapproved_days: number }>;
   missed_shifts: Array<{ shift_date: string; store: string | null; name: string; person_type: string; start_time: string | null; end_time: string | null }>;
   auto_clock_outs: Array<{ work_date: string; store: string | null; name: string; person_type: string }>;
   manual_entries: Array<{ work_date: string; store: string | null; name: string; person_type: string }>;
@@ -333,7 +335,7 @@ export async function getAttendanceIssues(input: RangeInput): Promise<AnalystRes
           limit 100`,
         params,
       );
-    const [counts, missedCounts, missed, autos, manuals] = await Promise.all([
+    const [counts, missedCounts, missed, autos, manuals, byPerson] = await Promise.all([
       queryAnalystViews<IssueCounts & { all_stores: unknown }>(
         `select case when grouping(store) = 1 then null else store end as store,
                 grouping(store) as all_stores,
@@ -371,11 +373,25 @@ export async function getAttendanceIssues(input: RangeInput): Promise<AnalystRes
         : Promise.resolve([]),
       flagged("auto_clocked_out"),
       flagged("manual_entry"),
+      queryAnalystViews<AttendanceIssuesData["by_person"][number]>(
+        `select name, person_type,
+                (count(*) filter (where auto_clocked_out))::int as auto_clock_outs,
+                (count(*) filter (where manual_entry))::int as manual_entries,
+                (count(*) filter (where approval_state in ('pending', 'partly approved')))::int as unapproved_days
+           from analyst_ro.attendance_days
+          where ${where}
+          group by name, person_type, person_id
+         having count(*) filter (where auto_clocked_out or manual_entry or approval_state in ('pending', 'partly approved')) > 0
+          order by auto_clock_outs desc, manual_entries desc, unapproved_days desc, name
+          limit 100`,
+        params,
+      ),
     ]);
     const notes = [
       "Missed shift = a real rota booking (not a day off, not auto-created from a clock-in) with no clock-in that day at ANY store. It may be a no-show, or a booking nobody removed.",
       "Unapproved days are 'pending' or 'partly approved' on Daily Approval; open days are not counted.",
       "Lists are capped at 100 rows; the counts are complete.",
+      "by_person holds each person's counts across the range (all stores in scope), sorted by auto clock-outs. Quote it for any per-person count; never count list rows yourself.",
     ];
     if (missedTo < input.to) notes.push(`Missed shifts are checked up to ${missedTo}; later bookings may not have started yet.`);
     return {
@@ -390,6 +406,7 @@ export async function getAttendanceIssues(input: RangeInput): Promise<AnalystRes
         missed_shifts: missed,
         auto_clock_outs: autos,
         manual_entries: manuals,
+        by_person: byPerson,
       },
       missing: scope.missing,
       notes,

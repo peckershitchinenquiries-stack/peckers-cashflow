@@ -5,8 +5,8 @@ import { dbFail, getAnalystDb } from "./db";
 
 /** A lock older than this is abandoned (the route's maxDuration is 300 s). */
 export const LOCK_TTL_MS = 6 * 60 * 1000;
-/** How many earlier turns are sent with a question. */
-export const HISTORY_TURNS = 24;
+/** How many earlier messages are sent with a question: the last 4 Q&A pairs keep follow-ups working without each question costing more. */
+export const HISTORY_TURNS = 8;
 
 export type Asker = { email: string; name: string | null };
 

@@ -7,8 +7,8 @@ import type { AgentTool } from "@/lib/ai/agent";
 import type { JsonSchema } from "@/lib/ai/types";
 import { getAnalystDb } from "./db";
 
-/** A result longer than this is cut before the model sees it. */
-const MAX_RESULT_CHARS = 60_000;
+/** A result longer than this is cut before the model sees it; it is resent every later round, so it is kept to ~6k tokens. */
+const MAX_RESULT_CHARS = 24_000;
 
 const DATE: JsonSchema = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
 const STORE: JsonSchema = {
@@ -87,18 +87,28 @@ export function toolKind(name: string): ToolInputKind | null {
   return ANALYST_TOOLS.find((t) => t.name === name)?.input ?? null;
 }
 
-/** Runs a data tool through the shared result cache. Used by the model, quick answers and the brief. */
-export async function cachedRun(name: string, kind: ToolInputKind, input: Record<string, unknown>): Promise<{ result: AnalystResult<unknown>; cached: boolean }> {
-  // v2: figures are cut (not rounded) to 2 decimals and the catalogue spans both databases.
-  const key = createHash("sha256").update(`v2|${name}|${stableJson(input)}`).digest("hex");
+/**
+ * Runs a data tool through the shared result cache. Used by the model, quick answers and the brief.
+ * `fresh` skips the cached copy (the brief must reflect a Weekly Report or payout edited minutes ago) but still refreshes it.
+ */
+export async function cachedRun(
+  name: string,
+  kind: ToolInputKind,
+  input: Record<string, unknown>,
+  opts: { fresh?: boolean } = {},
+): Promise<{ result: AnalystResult<unknown>; cached: boolean }> {
+  // v3: channel split, labour and attendance issues return ready-made comparisons; older copies lack them.
+  const key = createHash("sha256").update(`v3|${name}|${stableJson(input)}`).digest("hex");
   const db = getAnalystDb();
   // The cache is an optimisation: any failure here falls through to a live run.
-  try {
-    const { data } = await db.from("tool_cache").select("result, expires_at").eq("cache_key", key).maybeSingle();
-    const row = data as { result: AnalystResult<unknown>; expires_at: string } | null;
-    if (row && Date.parse(row.expires_at) > Date.now()) return { result: row.result, cached: true };
-  } catch {
-    // live run below
+  if (!opts.fresh) {
+    try {
+      const { data } = await db.from("tool_cache").select("result, expires_at").eq("cache_key", key).maybeSingle();
+      const row = data as { result: AnalystResult<unknown>; expires_at: string } | null;
+      if (row && Date.parse(row.expires_at) > Date.now()) return { result: row.result, cached: true };
+    } catch {
+      // live run below
+    }
   }
   const result = await runAnalystTool(name, input);
   if (result.ok) {
@@ -117,7 +127,8 @@ export async function cachedRun(name: string, kind: ToolInputKind, input: Record
 
 function forModel(result: AnalystResult<unknown>): string {
   const json = JSON.stringify(result);
-  if (json.length <= MAX_RESULT_CHARS) return json;
+  // The catalogue is a reference the model needs whole, and it is only called as a fallback.
+  if (json.length <= MAX_RESULT_CHARS || result.tool === "describe_analyst_views") return json;
   return JSON.stringify({
     ok: result.ok,
     tool: result.tool,
