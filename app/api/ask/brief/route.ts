@@ -25,7 +25,7 @@ export async function POST(): Promise<Response> {
 
   try {
     // The tables need no model, so a brief is still produced (without a
-    // summary) when no provider is set up or a spend cap is reached.
+    // summary) when the Claude key is not set.
     const model = await prepareModel(admin, "brief");
     const ready = "reason" in model ? null : model;
 

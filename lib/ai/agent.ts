@@ -1,11 +1,10 @@
 import "server-only";
-import { ADAPTERS } from "./index";
+import { anthropicAdapter } from "./anthropic";
 import { isAbort } from "./errors";
 import {
   addUsage,
   type Effort,
   type HistoryMessage,
-  type ProviderId,
   type StopKind,
   type ToolCall,
   type ToolResult,
@@ -48,7 +47,6 @@ export type AgentOutcome = {
 };
 
 export type AgentInput = {
-  provider: ProviderId;
   apiKey: string;
   model: string;
   systemStable: string;
@@ -63,7 +61,7 @@ export type AgentInput = {
 
 /** Model ⇄ tools until the model answers, or a round / token cap forces an answer. */
 export async function runAgent(input: AgentInput): Promise<AgentOutcome> {
-  const session = ADAPTERS[input.provider].start({
+  const session = anthropicAdapter.start({
     apiKey: input.apiKey,
     model: input.model,
     systemStable: input.systemStable,

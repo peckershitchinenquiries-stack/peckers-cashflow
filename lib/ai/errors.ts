@@ -4,8 +4,6 @@ export type ProviderErrorKind = "auth" | "rate_limit" | "overloaded" | "bad_requ
 
 export const PROVIDER_LABEL: Record<ProviderId, string> = {
   anthropic: "Claude (Anthropic)",
-  openai: "OpenAI",
-  gemini: "Gemini (Google)",
 };
 
 export class ProviderError extends Error {
@@ -34,16 +32,16 @@ function detailFrom(body: string): string {
 
 // The plain-English message an admin sees. The provider's own detail is kept
 // (it names a wrong model id, a quota, a bad parameter); keys are never in it,
-// because every adapter sends the key in a header, not the URL.
+// because the adapter sends the key in a header, not the URL.
 export async function errorFromResponse(provider: ProviderId, res: Response): Promise<ProviderError> {
   const body = await res.text().catch(() => "");
   const detail = detailFrom(body);
   const who = PROVIDER_LABEL[provider];
   const s = res.status;
-  if (s === 401 || s === 403) return new ProviderError(provider, "auth", `${who} rejected the API key (${s}). Check the key in Settings → AI provider. ${detail}`.trim(), s);
+  if (s === 401 || s === 403) return new ProviderError(provider, "auth", `${who} rejected the API key (${s}). Check the Claude key set for Ask in Vercel. ${detail}`.trim(), s);
   if (s === 429) return new ProviderError(provider, "rate_limit", `${who} rate limit or quota reached (429). Wait a minute, or check the account's billing and limits. ${detail}`.trim(), s);
-  if (s === 404) return new ProviderError(provider, "not_found", `${who} doesn't recognise that model or endpoint (404). Check the model id in Settings. ${detail}`.trim(), s);
-  if (s === 529 || s === 503 || s === 502) return new ProviderError(provider, "overloaded", `${who} is overloaded or unavailable right now (${s}), even after retrying. Try again shortly or switch model/provider. ${detail}`.trim(), s);
+  if (s === 404) return new ProviderError(provider, "not_found", `${who} doesn't recognise that model or endpoint (404). Check the Claude model set for Ask in Vercel. ${detail}`.trim(), s);
+  if (s === 529 || s === 503 || s === 502) return new ProviderError(provider, "overloaded", `${who} is overloaded or unavailable right now (${s}), even after retrying. Try again shortly. ${detail}`.trim(), s);
   if (s === 400 || s === 422) return new ProviderError(provider, "bad_request", `${who} refused the request (${s}): ${detail}`, s);
   return new ProviderError(provider, "other", `${who} returned an error (${s}): ${detail}`, s);
 }
@@ -61,7 +59,7 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-// Provider overloads (Gemini 503, Claude 529) are usually gone within seconds,
+// Overloads (Claude 529, 503) are usually gone within seconds,
 // so a couple of short retries turn most of them into an answer instead of an error.
 export async function withRetry(send: () => Promise<Response>, signal?: AbortSignal): Promise<Response> {
   let res = await send();

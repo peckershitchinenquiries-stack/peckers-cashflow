@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -270,11 +269,7 @@ export function AskView({
               <span className="text-text-subtle">Using {providerLabel}</span>
             ) : (
               <span className="text-warning">
-                No AI provider is active. Add a key and choose one in{" "}
-                <Link href="/settings" className="underline">
-                  Settings → AI provider
-                </Link>
-                .
+                AI Analyst is not configured: the Claude API key has not been added on the server. Quick questions and the brief&apos;s figures still work.
               </span>
             )}
           </p>
@@ -301,7 +296,7 @@ export function AskView({
             iconLeft={hasBrief ? <RefreshIcon size={16} /> : undefined}
             onClick={generate}
             disabled={busyElsewhere}
-            title={busyElsewhere ? "Another admin is building this week's brief" : providerLabel ? undefined : "No AI provider is active, so the brief will use code's own wording"}
+            title={busyElsewhere ? "Another admin is building this week's brief" : providerLabel ? undefined : "AI Analyst is not configured, so the brief will use code's own wording"}
           >
             {hasBrief ? "Refresh this week's brief" : "Generate this week's brief"}
           </Button>

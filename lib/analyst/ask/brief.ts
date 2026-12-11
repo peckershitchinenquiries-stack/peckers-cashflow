@@ -5,7 +5,7 @@
 // with a number that is not in the data is dropped. If that call fails or runs
 // long, the brief is still saved with code's own wording.
 import "server-only";
-import { ADAPTERS } from "@/lib/ai";
+import { anthropicAdapter } from "@/lib/ai/anthropic";
 import type { AgentEvent, ToolUse } from "@/lib/ai/agent";
 import { isAbort, ProviderError } from "@/lib/ai/errors";
 import { estimateCostUsd } from "@/lib/ai/pricing";
@@ -218,7 +218,7 @@ export async function writeWording(ready: Ready, block: string, insightIds: stri
   signal.addEventListener("abort", onParent, { once: true });
   const fail = (why: string, usage: Usage = { ...ZERO_USAGE }): WordingOutcome => ({ headline: null, insights: {}, dropped: 0, note: `AI wording not used: ${why}.`, usage, ms: Date.now() - started, error: why });
   try {
-    const session = ADAPTERS[ready.provider].start({
+    const session = anthropicAdapter.start({
       apiKey: ready.apiKey,
       model: ready.model,
       systemStable: WORDING_SYSTEM,

@@ -635,7 +635,7 @@ export function ChatPanel({
                 }}
                 rows={1}
                 maxLength={4000}
-                placeholder={providerLabel ? "Ask a question…" : "Choose an AI provider in Settings first"}
+                placeholder={providerLabel ? "Ask a question…" : "AI Analyst is not configured"}
                 className="flex-1 min-w-0 resize-none rounded-xl bg-surface border border-border px-3 py-2.5 text-sm max-sm:text-base outline-none focus:border-gold/60 focus:ring-2 focus:ring-gold/30"
               />
               {streaming ? (

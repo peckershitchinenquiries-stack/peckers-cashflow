@@ -1,11 +1,11 @@
 import "server-only";
 import { getSessionUser } from "@/lib/supabase-server";
 import { runAgent, type AgentEvent, type AgentLimits, type AgentOutcome, type ToolUse } from "@/lib/ai/agent";
-import { ProviderError, PROVIDER_LABEL } from "@/lib/ai/errors";
+import { ProviderError } from "@/lib/ai/errors";
 import { estimateCostUsd } from "@/lib/ai/pricing";
 import type { HistoryMessage, ProviderId, Usage } from "@/lib/ai/types";
 import type { Asker } from "./chats";
-import { getAskSettings, getProviderCredentials, type AskSettings } from "./config";
+import { analystModelConfig, getAskSettings, NOT_CONFIGURED, type AskSettings } from "./config";
 import { analystAgentTools, viewCatalogue } from "./tools";
 import { systemStable, systemVolatile } from "./prompts";
 import { checkLimits, logUsage } from "./usage";
@@ -47,14 +47,12 @@ export type Ready = { settings: AskSettings; provider: ProviderId; apiKey: strin
 
 /** A ready model, or why one can't be used (with the HTTP status a chat would refuse with). */
 export async function prepareModel(admin: Asker, kind: "chat" | "brief"): Promise<Ready | { status: number; reason: string }> {
+  const creds = analystModelConfig();
+  if (!creds) return { status: 503, reason: NOT_CONFIGURED };
   const settings = await getAskSettings();
-  const provider = settings.activeProvider;
-  if (!provider) return { status: 400, reason: "No AI provider is active. Choose one in Settings → AI provider." };
-  const creds = await getProviderCredentials(provider);
-  if (!creds) return { status: 400, reason: `No API key is set for ${PROVIDER_LABEL[provider]}. Add one in Settings → AI provider.` };
   const refusal = await checkLimits(admin.email, settings, kind);
   if (refusal) return { status: 429, reason: refusal };
-  return { settings, provider, apiKey: creds.apiKey, model: creds.model };
+  return { settings, provider: "anthropic", apiKey: creds.apiKey, model: creds.model };
 }
 
 /** Everything that must be true before a model call, as a plain refusal when it isn't. */
@@ -157,7 +155,6 @@ export async function runAnalyst(p: RunParams): Promise<{ outcome: AgentOutcome;
     },
   }));
   const outcome = await runAgent({
-    provider: p.ready.provider,
     apiKey: p.ready.apiKey,
     model: p.ready.model,
     systemStable: systemStable(p.ready.settings.businessBrief, await viewCatalogue()),
@@ -184,8 +181,8 @@ export async function recordRun(
   kind: "chat" | "brief",
   p: { ready: Ready; admin: Asker; outcome: AgentOutcome; finished: Finished; latencyMs: number; conversationId?: string; messageId?: string; briefId?: string },
 ): Promise<number | null> {
-  // Priced and logged by the configured id: providers report dated snapshot
-  // names (gpt-…-2026-…, gemini-…-001) that the price table doesn't list.
+  // Priced and logged by the configured id: a served model can come back as a
+  // dated snapshot or fallback name that the price table doesn't list.
   const model = p.ready.model;
   await logUsage({
     adminEmail: p.admin.email,

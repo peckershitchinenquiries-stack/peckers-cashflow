@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "crypt
 const VERSION = "v1";
 
 // Each module names its own key, so one leaked key never opens another's secrets.
-export type SecretKeyEnv = "XERO_TOKEN_KEY" | "ANALYST_KEY_ENCRYPTION_KEY";
+export type SecretKeyEnv = "XERO_TOKEN_KEY";
 
 function key(envName: SecretKeyEnv): Buffer {
   const raw = process.env[envName];

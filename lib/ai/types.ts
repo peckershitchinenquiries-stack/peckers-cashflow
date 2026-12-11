@@ -1,7 +1,8 @@
-// Provider-neutral shapes for the AI Analyst's model calls. Each adapter turns
-// these into its own wire format and keeps its native transcript privately.
+// Shapes for the AI Analyst's model calls. The Claude adapter turns these into
+// its wire format and keeps its native transcript privately.
 
-export type ProviderId = "anthropic" | "openai" | "gemini";
+// Only Claude is wired; the id is still stored on usage, message and brief rows.
+export type ProviderId = "anthropic";
 
 export type JsonSchema = {
   type: string;
@@ -85,7 +86,7 @@ export interface ProviderAdapter {
   start(input: SessionInput): ProviderSession;
 }
 
-/** Merges same-role neighbours and drops a leading assistant turn: every provider wants user first. */
+/** Merges same-role neighbours and drops a leading assistant turn: the API wants user first. */
 export function normaliseHistory(history: HistoryMessage[]): HistoryMessage[] {
   const out: HistoryMessage[] = [];
   for (const m of history) {
