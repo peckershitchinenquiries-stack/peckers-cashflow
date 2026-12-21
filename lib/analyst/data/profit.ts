@@ -27,6 +27,7 @@ type Pnl = {
   occupancy: number;
   packaging: number;
   marketing: number;
+  finance_costs: number;
   store_contribution: number;
   store_contribution_pct: number;
   aggregator_costs: number;
@@ -65,6 +66,7 @@ function pnlOf(sales: SalesData, inputs: WeeklySummaryInputs): Pnl {
     occupancy: r2(m("Occupancy Costs")?.actual ?? 0),
     packaging: r2(m("Packaging Costs")?.actual ?? 0),
     marketing: r2(m("Marketing")?.actual ?? 0),
+    finance_costs: r2(m("Finance Costs")?.actual ?? 0),
     store_contribution: r2(s.totals.store_contribution ?? 0),
     store_contribution_pct: pct(s.totals.store_contribution_pct),
     aggregator_costs: r2(m("Aggregator Costs")?.actual ?? 0),

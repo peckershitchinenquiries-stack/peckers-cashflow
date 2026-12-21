@@ -81,6 +81,7 @@ export type WeeklyReport = {
   status: WeeklyReportStatus;
   packaging_costs: number | string | null;
   marketing: number | string | null;
+  finance_costs: number | string | null;
   /** Null on a store that does not supply Meppershall — migration 051. */
   meppershall: number | string | null;
   cogs_hitchin: number | string | null;
@@ -740,6 +741,7 @@ export function rollUpInputs(
     WeeklyReport,
     | "packaging_costs"
     | "marketing"
+    | "finance_costs"
     | "meppershall"
     | "cogs_hitchin"
     | "gross_margin_budget_pct"
@@ -761,6 +763,7 @@ export function rollUpInputs(
     meppershall: num(report.meppershall),
     packaging_costs: num(report.packaging_costs),
     marketing: num(report.marketing),
+    finance_costs: num(report.finance_costs),
     labour_cost: labourTotal(labourLines),
     occupancy_cost: totals.occupancy,
     aggregator_costs: totals.aggregator,
@@ -788,6 +791,7 @@ export function combineInputs(
     meppershall: add("meppershall"),
     packaging_costs: add("packaging_costs"),
     marketing: add("marketing"),
+    finance_costs: add("finance_costs"),
     labour_cost: add("labour_cost"),
     occupancy_cost: add("occupancy_cost"),
     aggregator_costs: add("aggregator_costs"),
@@ -816,6 +820,7 @@ export function snapshotDrift(
     meppershall: "Meppershall",
     packaging_costs: "Packaging",
     marketing: "Marketing",
+    finance_costs: "Finance costs",
     labour_cost: "Labour",
     occupancy_cost: "Occupancy",
     aggregator_costs: "Aggregator",

@@ -672,6 +672,9 @@ function summarySheet(
   const MARKETING = r;
   label(r, "Marketing");
   money(ws.getCell(`B${r++}`), num(inputs.marketing));
+  const FINANCE = r;
+  label(r, "Finance Costs");
+  money(ws.getCell(`B${r++}`), num(inputs.finance_costs));
   r++;
 
   const labour = metric("Labour");
@@ -707,7 +710,7 @@ function summarySheet(
 
   const nm = metric("Net Margin");
   label(r, "Net Margin");
-  formula(ws.getCell(`B${r}`), `B${SC}-B${AGG}-B${MARKETING}`, nm.actual ?? 0, GBP);
+  formula(ws.getCell(`B${r}`), `B${SC}-B${AGG}-B${MARKETING}-B${FINANCE}`, nm.actual ?? 0, GBP);
   // On GROSS sales, as the workbook and the screen both measure it.
   formula(ws.getCell(`B${r + 1}`), `IF(B${GROSS}=0,0,B${r}/B${GROSS})`, nm.actual_pct ?? 0, PCT);
 

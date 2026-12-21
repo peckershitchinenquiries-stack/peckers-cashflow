@@ -531,6 +531,7 @@ export async function saveReportHeader(input: {
   report_id: string;
   packaging_costs?: number | null;
   marketing?: number | null;
+  finance_costs?: number | null;
   meppershall?: number | null;
   gross_margin_budget_pct?: number | null;
   labour_budget_pct?: number | null;
@@ -560,6 +561,7 @@ export async function saveReportHeader(input: {
     .update({
       packaging_costs: money(input.packaging_costs),
       marketing: money(input.marketing),
+      finance_costs: money(input.finance_costs),
       // Only when the card asked for it — a store that does not supply
       // Meppershall never shows the field, and an absent field must not be
       // read as the manager clearing the figure.

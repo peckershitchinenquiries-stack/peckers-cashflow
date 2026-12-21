@@ -34,6 +34,7 @@ export function HeaderInputsCard({
   const signature = [
     report.packaging_costs,
     report.marketing,
+    report.finance_costs,
     report.meppershall,
     report.gross_margin_budget_pct,
     report.labour_budget_pct,
@@ -44,6 +45,7 @@ export function HeaderInputsCard({
     () => ({
       packaging_costs: report.packaging_costs == null ? "" : String(num(report.packaging_costs)),
       marketing: report.marketing == null ? "" : String(num(report.marketing)),
+      finance_costs: report.finance_costs == null ? "" : String(num(report.finance_costs)),
       meppershall: report.meppershall == null ? "" : String(num(report.meppershall)),
       // Stored as a decimal, edited as a whole number.
       gross_margin_budget_pct:
@@ -66,6 +68,7 @@ export function HeaderInputsCard({
         report_id: report.id,
         packaging_costs: form.packaging_costs === "" ? null : num(form.packaging_costs),
         marketing: form.marketing === "" ? null : num(form.marketing),
+        finance_costs: form.finance_costs === "" ? null : num(form.finance_costs),
         ...(showMeppershall
           ? { meppershall: form.meppershall === "" ? null : num(form.meppershall) }
           : {}),
@@ -115,6 +118,17 @@ export function HeaderInputsCard({
           disabled={readOnly}
           {...select}
           onChange={set("marketing")}
+          hint="Deducted from net margin"
+        />
+        <Input
+          type="number"
+          step="0.01"
+          label="Finance costs"
+          prefix="£"
+          value={form.finance_costs}
+          disabled={readOnly}
+          {...select}
+          onChange={set("finance_costs")}
           hint="Deducted from net margin"
         />
         {showMeppershall && (

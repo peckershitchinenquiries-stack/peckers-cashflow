@@ -11,6 +11,7 @@ export interface WeeklySummaryInputs {
   meppershall?: number;
   packaging_costs?: number;
   marketing?: number;
+  finance_costs?: number;
   labour_cost?: number;
   occupancy_cost?: number;
   aggregator_costs?: number;
@@ -174,7 +175,7 @@ export function calculateStoreContribution(
 /**
  * Calculate Net Margin metrics
  *
- * Net Margin = Store Contribution - Aggregator Costs - Marketing
+ * Net Margin = Store Contribution - Aggregator Costs - Marketing - Finance Costs
  * Net Margin % = Net Margin / GROSS SALES (not NET SALES)
  * (No budget/variance for this metric)
  */
@@ -185,7 +186,8 @@ export function calculateNetMargin(
 ): { net_margin: number; net_margin_pct: number } {
   const aggregatorCosts = toNum(inputs.aggregator_costs) || 0;
   const marketing = toNum(inputs.marketing) || 0;
-  const netMargin = storeContribution - aggregatorCosts - marketing;
+  const financeCosts = toNum(inputs.finance_costs) || 0;
+  const netMargin = storeContribution - aggregatorCosts - marketing - financeCosts;
   const netMarginPct = grossSales > 0 ? netMargin / grossSales : 0;
 
   return {
@@ -209,6 +211,7 @@ export function generateWeeklySummary(
   const occupancy = calculateOccupancyCost(net_sales, inputs);
   const packaging = toNum(inputs.packaging_costs) || 0;
   const marketing = toNum(inputs.marketing) || 0;
+  const financeCosts = toNum(inputs.finance_costs) || 0;
   const cogs = toNum(inputs.cogs) || 0;
   const cogs_hitchin = toNum(inputs.cogs_hitchin) || 0;
   const fillings = toNum(inputs.fillings_and_samosas) || 0;
@@ -292,6 +295,10 @@ export function generateWeeklySummary(
     {
       entity: "Aggregator Costs",
       actual: aggregator,
+    },
+    {
+      entity: "Finance Costs",
+      actual: financeCosts,
     },
     {
       entity: "Net Margin",
