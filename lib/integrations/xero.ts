@@ -132,6 +132,30 @@ export async function fetchTenants(accessToken: string): Promise<XeroTenant[]> {
   }));
 }
 
+/**
+ * Keep only the organisations we expect, so a leaked connect link can't point
+ * the integration at someone else's books. Unset means allow (and say so): the
+ * ids are only known once the real organisation has been connected.
+ */
+export function permittedTenants(tenants: XeroTenant[]): XeroTenant[] {
+  const allowed = (process.env.XERO_ALLOWED_TENANT_IDS ?? "")
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean);
+  if (allowed.length === 0) {
+    console.warn(
+      "[xero] XERO_ALLOWED_TENANT_IDS is not set, so any organisation is accepted. Got:",
+      tenants.map((t) => t.tenantId).join(", "),
+    );
+    return tenants;
+  }
+  const permitted = tenants.filter((t) => allowed.includes(t.tenantId.toLowerCase()));
+  if (tenants.length > 0 && permitted.length === 0) {
+    throw new Error("The approved Xero organisation is not on the allowed list (XERO_ALLOWED_TENANT_IDS).");
+  }
+  return permitted;
+}
+
 function expiresAt(tokens: TokenSet): string {
   return new Date(Date.now() + tokens.expires_in * 1000).toISOString();
 }
@@ -195,7 +219,7 @@ export async function issueState(linkId: string): Promise<string> {
 
 export async function completeConnection(linkId: string, code: string): Promise<XeroTenant[]> {
   const tokens = await exchangeCode(code);
-  const tenants = await fetchTenants(tokens.access_token);
+  const tenants = permittedTenants(await fetchTenants(tokens.access_token));
   if (tenants.length === 0) throw new Error("No Xero organisation was selected on the approval screen.");
 
   const db = getIntegrationsDb();
@@ -334,7 +358,7 @@ export async function getXeroStatus(): Promise<XeroStatus> {
 export async function testXeroConnection(): Promise<XeroTenant[]> {
   try {
     const { accessToken } = await getValidAccessToken();
-    const tenants = await fetchTenants(accessToken);
+    const tenants = permittedTenants(await fetchTenants(accessToken));
     const now = new Date().toISOString();
     await getIntegrationsDb()
       .from("xero_connection")
