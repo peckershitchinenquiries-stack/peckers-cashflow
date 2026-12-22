@@ -34,7 +34,11 @@ import {
   overlapsExistingSession,
   type DeliveryInput,
 } from "@/lib/clock-sessions";
-import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
+import {
+  crewClockWriter,
+  createAdminClient,
+  isProvisioningConfigured,
+} from "@/lib/supabase-admin";
 import { writeAudit } from "@/lib/audit";
 
 /**
@@ -170,6 +174,10 @@ async function performManagerClockIn(input: ClockInput) {
     );
   }
 
+  // Every check above passed, so the writes go through the server's client.
+  // They only ever name managerId, which comes from the session.
+  const writer = crewClockWriter(supabase);
+
   const { data: existing } = await supabase
     .from("manager_clock_events")
     .select("*")
@@ -186,14 +194,14 @@ async function performManagerClockIn(input: ClockInput) {
     // A day already carrying a shift keeps the store it started at; only a
     // fresh row takes the store just detected.
     if (!existing.clock_in_at) {
-      const { error } = await supabase
+      const { error } = await writer
         .from("manager_clock_events")
         .update({ store_id: storeId })
         .eq("id", existing.id);
       if (error) throw new Error(error.message);
     }
   } else {
-    const { data: created, error } = await supabase
+    const { data: created, error } = await writer
       .from("manager_clock_events")
       .insert({
         manager_id: managerId,
@@ -213,7 +221,7 @@ async function performManagerClockIn(input: ClockInput) {
   // A pre-031 day may have a clock-in on the header but no session to sit
   // beside. Adopt it so the day's shifts are complete before adding this one.
   if (existing?.clock_in_at) {
-    await adoptManagerHeaderIntoSession(supabase, {
+    await adoptManagerHeaderIntoSession(writer, {
       ...existing,
       id: existing.id,
       manager_id: managerId,
@@ -222,7 +230,7 @@ async function performManagerClockIn(input: ClockInput) {
     });
   }
 
-  await openManagerSession(supabase, {
+  await openManagerSession(writer, {
     clockEventId,
     managerId,
     storeId,
@@ -252,6 +260,8 @@ async function performManagerClockOut(input: ManagerClockOutInput) {
   const user = await requireManager();
   const supabase = createServerSupabase();
   const managerId = user.allowed!.id;
+  // Names only this manager's own shift, looked up by managerId below.
+  const writer = crewClockWriter(supabase);
 
   // Resolve the shift being closed from the OPEN SESSION, not from today's
   // date: a shift that started at 22:00 and runs past midnight is clocked out
@@ -271,7 +281,7 @@ async function performManagerClockOut(input: ManagerClockOutInput) {
     if (existing.clock_out_at) throw new Error("You've already clocked out today.");
     // Clocked in under the pre-031 build, clocking out after the deploy: the
     // header has the shift but no session row. Adopt it, then close it.
-    session = await adoptManagerHeaderIntoSession(supabase, {
+    session = await adoptManagerHeaderIntoSession(writer, {
       ...existing,
       id: existing.id,
       manager_id: managerId,
@@ -306,7 +316,7 @@ async function performManagerClockOut(input: ManagerClockOutInput) {
   const deliveries = normaliseDeliveryInput(input.deliveries);
 
   const now = new Date().toISOString();
-  const closedOk = await closeManagerSession(supabase, session.id, {
+  const closedOk = await closeManagerSession(writer, session.id, {
     clockOutAt: now,
     lat: input.latitude,
     lng: input.longitude,
@@ -445,6 +455,8 @@ async function performManualManagerDeliveryEntry(input: ManualManagerDeliveryInp
       : existing?.store_id ?? manager.store_id);
   if (!storeId) throw new Error("No store to record these deliveries against.");
   assertManagerEntryStore(user, storeId);
+  const writer = crewClockWriter(supabase);
+  if (existing) await assertMayWriteManagerDay(writer, user, existing);
 
   // A client-supplied id is checked against the real roster before any row is
   // written against it.
@@ -466,7 +478,7 @@ async function performManualManagerDeliveryEntry(input: ManualManagerDeliveryInp
 
   let clockEventId = existing?.id as string | undefined;
   if (!existing) {
-    const { data: created, error } = await supabase
+    const { data: created, error } = await writer
       .from("manager_clock_events")
       .insert({
         manager_id: input.manager_id,
@@ -493,7 +505,7 @@ async function performManualManagerDeliveryEntry(input: ManualManagerDeliveryInp
   // session alone and blank the real clock-in, so the existing shift is adopted
   // into a session of its own first.
   if (existing?.clock_in_at) {
-    await adoptManagerHeaderIntoSession(supabase, {
+    await adoptManagerHeaderIntoSession(writer, {
       ...existing,
       id: existing.id,
       manager_id: input.manager_id,
@@ -513,9 +525,9 @@ async function performManualManagerDeliveryEntry(input: ManualManagerDeliveryInp
   }
 
   if (alreadyEntered) {
-    await setManagerSessionDeliveries(supabase, alreadyEntered.id, deliveries);
+    await setManagerSessionDeliveries(writer, alreadyEntered.id, deliveries);
   } else {
-    await insertDeliveriesOnlySession(supabase, {
+    await insertDeliveriesOnlySession(writer, {
       clockEventId,
       managerId: input.manager_id,
       storeId,
@@ -531,7 +543,7 @@ async function performManualManagerDeliveryEntry(input: ManualManagerDeliveryInp
   if (existing) {
     // An existing day is flagged too — the drops on it were still entered by
     // hand, and the badge is what tells a reviewer to look.
-    const { error } = await supabase
+    const { error } = await writer
       .from("manager_clock_events")
       .update({
         manual_entry: true,
@@ -622,6 +634,26 @@ function assertManagerEntryStore(
   if (storeId !== activeStore) {
     throw new Error("You can only record clock times for the store you're managing.");
   }
+}
+
+/**
+ * A manager may write their own day, or one with a presence at the store they
+ * are running. The row-level policies enforced this until migration 086 made
+ * these tables server-written; the service-role client checks nothing itself.
+ */
+async function assertMayWriteManagerDay(
+  writer: ReturnType<typeof crewClockWriter>,
+  user: Awaited<ReturnType<typeof requireApprover>>,
+  day: { id: string; manager_id: string; store_id: string | null },
+) {
+  if (user.allowed!.role !== "manager" || day.manager_id === user.allowed!.id) return;
+  const activeStore = resolveActiveStoreId(user.allowed);
+  if (activeStore) {
+    if (day.store_id === activeStore) return;
+    const sessions = await managerSessionsForEvent(writer, day.id);
+    if (sessions.some((s) => s.store_id === activeStore)) return;
+  }
+  throw new Error("That day was recorded at another store. Ask an admin to change it.");
 }
 
 export type OpenManagerShiftOnDay = {
@@ -729,6 +761,8 @@ async function performManualManagerClockEntry(input: ManualManagerClockEntryInpu
       : existing?.store_id ?? manager.store_id);
   if (!storeId) throw new Error("No store to record this shift against.");
   assertManagerEntryStore(user, storeId);
+  const writer = crewClockWriter(supabase);
+  if (existing) await assertMayWriteManagerDay(writer, user, existing);
 
   // A client-supplied id is checked against the real roster before any row is
   // written against it.
@@ -793,7 +827,7 @@ async function performManualManagerClockEntry(input: ManualManagerClockEntryInpu
 
   let clockEventId = existing?.id as string | undefined;
   if (!existing) {
-    const { data: created, error } = await supabase
+    const { data: created, error } = await writer
       .from("manager_clock_events")
       .insert({
         manager_id: manager.id,
@@ -818,7 +852,7 @@ async function performManualManagerClockEntry(input: ManualManagerClockEntryInpu
   // Adopt a pre-031 day so its existing shift is visible to the overlap check
   // below — otherwise a second manual entry could record the same hours twice.
   if (existing?.clock_in_at) {
-    await adoptManagerHeaderIntoSession(supabase, {
+    await adoptManagerHeaderIntoSession(writer, {
       ...existing,
       id: existing.id,
       manager_id: manager.id,
@@ -856,9 +890,16 @@ async function performManualManagerClockEntry(input: ManualManagerClockEntryInpu
 
   let sessionSeq: number;
   if (openOnDay) {
+    if (
+      user.allowed!.role === "manager" &&
+      manager.id !== user.allowed!.id &&
+      openOnDay.store_id !== storeId
+    ) {
+      throw new Error("You can only record clock times for the store you're managing.");
+    }
     // No `deliveries` key at all, so whatever the manager logged live during
     // the shift survives being clocked out by hand.
-    const closed = await closeManagerSession(supabase, openOnDay.id, {
+    const closed = await closeManagerSession(writer, openOnDay.id, {
       clockInAt: clockInAt.toISOString(),
       clockOutAt: clockOutAt!.toISOString(),
       storeId,
@@ -874,7 +915,7 @@ async function performManualManagerClockEntry(input: ManualManagerClockEntryInpu
     // A finished shift is INSERTED closed, never opened and then closed: an
     // open row holds the one-open slot for the width of a round-trip, which
     // collides with whatever shift the manager has running right now.
-    const session = await addManagerSession(supabase, {
+    const session = await addManagerSession(writer, {
       clockEventId,
       managerId: manager.id,
       storeId,
@@ -891,7 +932,7 @@ async function performManualManagerClockEntry(input: ManualManagerClockEntryInpu
   if (existing) {
     // An existing day is flagged too — it now contains manager-entered time,
     // and the badge is what tells a reviewer to look.
-    const { error } = await supabase
+    const { error } = await writer
       .from("manager_clock_events")
       .update({
         manual_entry: true,
@@ -988,7 +1029,10 @@ async function loadManagerDayForApproval(
   const activeStore = resolveActiveStoreId(user.allowed);
   if (!activeStore) throw new Error("No store assigned to your account.");
 
-  const sessions = await managerSessionsForEvent(supabase, day.id);
+  // Read with sight of EVERY shift, not just the ones this manager can see: the
+  // writes below bypass row-level security, so a day whose shifts are all at the
+  // other store must not look like one with no shifts at all.
+  const sessions = await managerSessionsForEvent(crewClockWriter(supabase), day.id);
   const storesOnDay = new Set(sessions.map((s) => s.store_id).filter(Boolean));
 
   // Nothing on the shifts says where the day happened — a pre-031 day, or rows
@@ -1026,6 +1070,7 @@ export async function approveManagerDeliveries(input: {
   return asResult(async () => {
     const user = await requireApprover();
     const supabase = createServerSupabase();
+    const writer = crewClockWriter(supabase);
     if (!input.manager_id) throw new Error("Select a manager");
     if (!input.event_date) throw new Error("Date is required");
 
@@ -1043,7 +1088,7 @@ export async function approveManagerDeliveries(input: {
       // the approver typed, then let the header recompute from the sessions —
       // recomputeManagerDayHeader stays the only writer of the totals.
       const applied = await applyManagerDayDeliveryTotal(
-        supabase,
+        writer,
         day.id,
         corrected,
         scopeStoreId,
@@ -1053,7 +1098,7 @@ export async function approveManagerDeliveries(input: {
       } else {
         // Pre-031 day with no sessions to carry the counts: write the header
         // directly, as the old build always did.
-        const { error } = await supabase
+        const { error } = await writer
           .from("manager_clock_events")
           .update({
             short_deliveries_count: corrected.short,
@@ -1070,8 +1115,8 @@ export async function approveManagerDeliveries(input: {
 
     // Sign-off lives on the SHIFT (migration 035), so a second shift added
     // later arrives unapproved instead of inheriting the day's flag.
-    await approveManagerDaySessions(supabase, day.id, user.id, scopeStoreId);
-    const sessions = await managerSessionsForEvent(supabase, day.id);
+    await approveManagerDaySessions(writer, day.id, user.id, scopeStoreId);
+    const sessions = await managerSessionsForEvent(writer, day.id);
     if (sessions.length > 0) {
       await rebuildManagerDay(supabase, day.id);
     } else {
@@ -1085,7 +1130,7 @@ export async function approveManagerDeliveries(input: {
         )
         .eq("id", day.id)
         .maybeSingle();
-      const { error } = await supabase
+      const { error } = await writer
         .from("manager_clock_events")
         .update({
           deliveries_approved: true,
@@ -1099,7 +1144,7 @@ export async function approveManagerDeliveries(input: {
       if (error) throw new Error(error.message);
     }
 
-    const { error } = await supabase
+    const { error } = await writer
       .from("manager_clock_events")
       .update({
         deliveries_approved_by: user.id,
@@ -1148,6 +1193,7 @@ export async function unapproveManagerDeliveries(input: {
   return asResult(async () => {
     const user = await requireApprover();
     const supabase = createServerSupabase();
+    const writer = crewClockWriter(supabase);
 
     const { day, scopeStoreId } = await loadManagerDayForApproval(
       supabase,
@@ -1161,7 +1207,7 @@ export async function unapproveManagerDeliveries(input: {
     // they are the record of what the manager actually did — but they stop
     // being paid until someone signs them off again (migration 035).
     const withdrawn = await unapproveManagerDaySessions(
-      supabase,
+      writer,
       day.id,
       user.id,
       scopeStoreId,
@@ -1169,7 +1215,7 @@ export async function unapproveManagerDeliveries(input: {
     if (withdrawn > 0) {
       await rebuildManagerDay(supabase, day.id);
     } else {
-      const { error: hdrErr } = await supabase
+      const { error: hdrErr } = await writer
         .from("manager_clock_events")
         .update({
           deliveries_approved: false,
@@ -1183,7 +1229,7 @@ export async function unapproveManagerDeliveries(input: {
       if (hdrErr) throw new Error(hdrErr.message);
     }
 
-    const { error } = await supabase
+    const { error } = await writer
       .from("manager_clock_events")
       .update({ deliveries_approved_by: null, deliveries_approved_at: null })
       .eq("id", day.id);

@@ -15,6 +15,7 @@
 // =============================================================
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { crewClockWriter } from "./supabase-admin";
 import { haversineMeters, isWithinGeofence, MAX_FIX_AGE_MS } from "./utils";
 
 /**
@@ -114,7 +115,8 @@ async function logGeofenceFailure(
 ) {
   if (!ctx) return;
   try {
-    await supabase.from("geofence_failures").insert({
+    // Server-written only (migration 086), so the log can't be forged.
+    await crewClockWriter(supabase).from("geofence_failures").insert({
       actor_email: ctx.actorEmail,
       employee_id: ctx.employeeId ?? null,
       manager_id: ctx.managerId ?? null,

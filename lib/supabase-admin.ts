@@ -33,7 +33,8 @@ export function isProvisioningConfigured(): boolean {
 
 // Crew clock rows are written here, after the server has checked identity,
 // location and start time: migration 081 removes crew write access to them, so
-// a direct PostgREST call can no longer skip those checks.
+// a direct PostgREST call can no longer skip those checks. 086 does the same for
+// manager clock rows and the geofence failure log.
 export function crewClockWriter(fallback: SupabaseClient): SupabaseClient {
   return isProvisioningConfigured() ? createAdminClient() : fallback;
 }
