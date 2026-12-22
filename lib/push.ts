@@ -33,6 +33,7 @@
 import webpush from "web-push";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isFcmConfigured, sendFcmToTokens } from "./fcm";
+import { pushEndpointPasses } from "./push-endpoint";
 
 export type PushPayload = {
   title: string;
@@ -74,6 +75,44 @@ function ensureConfigured() {
 
 type SubscriptionTable = "push_subscriptions" | "manager_push_subscriptions";
 
+// The loop below is sequential, so one endpoint that accepts and never answers
+// would otherwise stall every reminder behind it.
+const WEB_PUSH_TIMEOUT_MS = 10_000;
+
+/**
+ * Save a browser subscription for its owner, or refresh the row they already
+ * have. Never moves a row to someone else: an upsert on `endpoint` did, so
+ * knowing an endpoint was enough to take over another person's reminders.
+ */
+export async function saveWebSubscription(
+  admin: SupabaseClient,
+  table: SubscriptionTable,
+  idColumn: "employee_id" | "manager_id",
+  ownerId: string,
+  row: { endpoint: string; p256dh: string; auth: string; user_agent: string | null },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const values = { ...row, last_seen_at: new Date().toISOString() };
+  const { data: inserted, error } = await admin
+    .from(table)
+    .upsert({ ...values, [idColumn]: ownerId }, { onConflict: "endpoint", ignoreDuplicates: true })
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (inserted?.length) return { ok: true };
+
+  const { data: refreshed, error: refreshErr } = await admin
+    .from(table)
+    .update(values)
+    .eq("endpoint", row.endpoint)
+    .eq(idColumn, ownerId)
+    .select("id");
+  if (refreshErr) return { ok: false, error: refreshErr.message };
+  if (refreshed?.length) return { ok: true };
+  return {
+    ok: false,
+    error: "Reminders on this browser belong to another account. Turn them off here, then on again.",
+  };
+}
+
 type DeviceRow = {
   id: string;
   endpoint: string | null;
@@ -109,6 +148,9 @@ async function sendWeb(
   let delivered = 0;
 
   for (const sub of rows) {
+    // Checked here as well as on save: rows can also arrive straight from the
+    // browser through the table's own insert policy.
+    if (!pushEndpointPasses(sub.endpoint as string, "send")) continue;
     try {
       await webpush.sendNotification(
         {
@@ -116,6 +158,7 @@ async function sendWeb(
           keys: { p256dh: sub.p256dh as string, auth: sub.auth as string },
         },
         body,
+        { timeout: WEB_PUSH_TIMEOUT_MS },
       );
       delivered += 1;
     } catch (err) {

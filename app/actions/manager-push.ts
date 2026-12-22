@@ -10,7 +10,8 @@
 
 import { getSessionUser } from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
-import { isPushConfigured, sendPushToManager } from "@/lib/push";
+import { isPushConfigured, saveWebSubscription, sendPushToManager } from "@/lib/push";
+import { pushEndpointPasses } from "@/lib/push-endpoint";
 import type { ActionResult } from "@/lib/types";
 import type { BrowserSubscription, NativePlatform } from "./push";
 
@@ -37,24 +38,19 @@ export async function saveManagerPushSubscription(
     if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
       return { ok: false, error: "Invalid push subscription." };
     }
+    if (!pushEndpointPasses(sub.endpoint, "save")) {
+      return { ok: false, error: "This browser's push service isn't supported." };
+    }
 
     const manager = await requireManager();
     const admin = createAdminClient();
 
-    const { error } = await admin.from("manager_push_subscriptions").upsert(
-      {
-        manager_id: manager.id,
-        endpoint: sub.endpoint,
-        p256dh: sub.keys.p256dh,
-        auth: sub.keys.auth,
-        user_agent: userAgent ?? null,
-        last_seen_at: new Date().toISOString(),
-      },
-      { onConflict: "endpoint" },
-    );
-    if (error) return { ok: false, error: error.message };
-
-    return { ok: true };
+    return await saveWebSubscription(admin, "manager_push_subscriptions", "manager_id", manager.id, {
+      endpoint: sub.endpoint,
+      p256dh: sub.keys.p256dh,
+      auth: sub.keys.auth,
+      user_agent: userAgent ?? null,
+    });
   } catch (err) {
     console.error("[push] saveManagerPushSubscription failed:", err);
     return {

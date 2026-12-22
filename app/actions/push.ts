@@ -15,7 +15,8 @@
 import { getSessionUser, createServerSupabase } from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 import { findEmployeeForUser } from "@/lib/employee-lookup";
-import { isPushConfigured, sendPushToEmployee } from "@/lib/push";
+import { isPushConfigured, saveWebSubscription, sendPushToEmployee } from "@/lib/push";
+import { pushEndpointPasses } from "@/lib/push-endpoint";
 import type { ActionResult } from "@/lib/types";
 
 /** Shape the browser's PushSubscription serialises to (subscription.toJSON()). */
@@ -34,8 +35,8 @@ async function requireEmployee() {
 
 /**
  * Store (or refresh) the Web Push subscription for the device the employee just
- * enabled reminders on. Upsert on `endpoint` so re-enabling the same browser
- * updates its keys instead of creating duplicate rows.
+ * enabled reminders on. Re-enabling the same browser updates its row instead of
+ * creating duplicates; an endpoint someone else owns is refused.
  */
 export async function savePushSubscription(
   sub: BrowserSubscription,
@@ -51,24 +52,19 @@ export async function savePushSubscription(
     if (!sub?.endpoint || !sub?.keys?.p256dh || !sub?.keys?.auth) {
       return { ok: false, error: "Invalid push subscription." };
     }
+    if (!pushEndpointPasses(sub.endpoint, "save")) {
+      return { ok: false, error: "This browser's push service isn't supported." };
+    }
 
     const employee = await requireEmployee();
     const admin = createAdminClient();
 
-    const { error } = await admin.from("push_subscriptions").upsert(
-      {
-        employee_id: employee.id,
-        endpoint: sub.endpoint,
-        p256dh: sub.keys.p256dh,
-        auth: sub.keys.auth,
-        user_agent: userAgent ?? null,
-        last_seen_at: new Date().toISOString(),
-      },
-      { onConflict: "endpoint" },
-    );
-    if (error) return { ok: false, error: error.message };
-
-    return { ok: true };
+    return await saveWebSubscription(admin, "push_subscriptions", "employee_id", employee.id, {
+      endpoint: sub.endpoint,
+      p256dh: sub.keys.p256dh,
+      auth: sub.keys.auth,
+      user_agent: userAgent ?? null,
+    });
   } catch (err) {
     console.error("[push] savePushSubscription failed:", err);
     return {
