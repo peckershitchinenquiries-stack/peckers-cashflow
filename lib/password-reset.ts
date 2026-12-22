@@ -146,3 +146,22 @@ export function buildResetEmail(input: {
 
   return { subject: "Reset your Peckers password", html, text };
 }
+
+/** Sent to the OLD reset address when someone changes it, so a takeover is noticed. */
+export function buildContactEmailChangedEmail(input: {
+  username: string | null;
+}): { subject: string; html: string; text: string } {
+  const account = input.username ? ` (${input.username})` : "";
+  const html =
+    `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:0 auto;">` +
+    `<h2 style="margin:0 0 12px;">Your password reset email was changed</h2>` +
+    `<p style="margin:0 0 12px;font-size:15px;color:#333;">` +
+    `Password reset links for your Peckers account${escapeHtml(account)} no longer come to this address.</p>` +
+    `<p style="margin:0;font-size:15px;color:#333;">` +
+    `If you made this change, there is nothing to do. If you didn't, tell your admin straight away.</p>` +
+    `</div>`;
+  const text =
+    `Password reset links for your Peckers account${account} no longer come to this address.\n\n` +
+    `If you made this change, there is nothing to do. If you didn't, tell your admin straight away.`;
+  return { subject: "Your Peckers password reset email was changed", html, text };
+}

@@ -5,24 +5,27 @@ import { Card, CardHeader, CardTitle, CardDescription } from "@/components/ui/Ca
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { createClient } from "@/lib/supabase";
-import { clearMustChangePassword } from "@/app/actions/self";
+import { changeOwnPassword } from "@/app/actions/self";
 
 export function ChangePasswordCard() {
   const toast = useToast();
-  const supabase = React.useMemo(() => createClient(), []);
+  const [current, setCurrent] = React.useState("");
   const [pw, setPw] = React.useState("");
   const [pw2, setPw2] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   async function save() {
+    if (!current) return toast.error("Enter your current password");
     if (pw.length < 8) return toast.error("Use at least 8 characters");
     if (pw !== pw2) return toast.error("Passwords don't match");
     setBusy(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) throw new Error(error.message);
-      await clearMustChangePassword();
+      const res = await changeOwnPassword({ current_password: current, new_password: pw });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setCurrent("");
       setPw("");
       setPw2("");
       toast.success("Password changed");
@@ -42,6 +45,15 @@ export function ChangePasswordCard() {
         </CardDescription>
       </CardHeader>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="sm:col-span-2">
+          <Input
+            type="password"
+            label="Current password"
+            value={current}
+            onChange={(e) => setCurrent(e.target.value)}
+            autoComplete="current-password"
+          />
+        </div>
         <Input
           type="password"
           label="New password"

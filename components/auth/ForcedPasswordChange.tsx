@@ -5,17 +5,17 @@ import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { useToast } from "@/components/ui/Toast";
-import { createClient } from "@/lib/supabase";
-import { clearMustChangePassword } from "@/app/actions/self";
+import { changeOwnPassword } from "@/app/actions/self";
 import { signOutAction } from "@/app/actions/auth";
 import { peckersAppPlatform } from "@/lib/is-native-app";
 import type { Portal } from "@/lib/types";
 
 /**
  * Full-screen forced password change. Shown via /change-password when a user is
- * still on the temporary password their manager/admin shared. Reuses the same
- * flow as the in-settings card (supabase.auth.updateUser -> clearMustChangePassword)
- * then routes to the user's portal home.
+ * still on the temporary password their manager/admin shared. It asks for that
+ * password again: this screen is only ever reached from a signed-in session, so
+ * they have it, and without it an unattended phone could be taken over here.
+ * Same server action as the in-settings card, then on to their portal home.
  */
 export function ForcedPasswordChange({
   portal,
@@ -26,20 +26,24 @@ export function ForcedPasswordChange({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const supabase = React.useMemo(() => createClient(), []);
+  const [current, setCurrent] = React.useState("");
   const [pw, setPw] = React.useState("");
   const [pw2, setPw2] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   async function save() {
+    if (!current) return toast.error("Enter your temporary password");
     if (pw.length < 8) return toast.error("Use at least 8 characters");
     if (pw !== pw2) return toast.error("Passwords don't match");
     setBusy(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) throw new Error(error.message);
-      const cleared = await clearMustChangePassword();
-      if (!cleared?.ok) {
+      const res = await changeOwnPassword({ current_password: current, new_password: pw });
+      if (!res.ok) {
+        toast.error(res.error);
+        setBusy(false);
+        return;
+      }
+      if (!res.flagCleared) {
         // Password changed, but the must-change flag couldn't be cleared —
         // navigating home would just bounce back here. Surface it instead.
         toast.error(
@@ -62,6 +66,17 @@ export function ForcedPasswordChange({
 
   return (
     <div className="flex flex-col gap-4">
+      <Input
+        type="password"
+        label="Temporary password"
+        value={current}
+        onChange={(e) => setCurrent(e.target.value)}
+        autoComplete="current-password"
+        hint="The one you just signed in with."
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save();
+        }}
+      />
       <Input
         type="password"
         label="New password"

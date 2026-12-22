@@ -20,6 +20,7 @@ export function ContactEmailCard({ initialEmail }: { initialEmail: string | null
   const router = useRouter();
   const toast = useToast();
   const [email, setEmail] = React.useState(initialEmail ?? "");
+  const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   const saved = (initialEmail ?? "").trim();
@@ -28,9 +29,18 @@ export function ContactEmailCard({ initialEmail }: { initialEmail: string | null
   async function save() {
     const problem = validateContactEmail(email);
     if (problem) return toast.error(problem);
+    if (!password) return toast.error("Enter your password to change this email");
     setBusy(true);
     try {
-      const res = await updateOwnContactEmail({ contact_email: email });
+      const res = await updateOwnContactEmail({
+        contact_email: email,
+        current_password: password,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setPassword("");
       setEmail(res.contact_email);
       toast.success("Email saved — you can now reset your own password");
       router.refresh();
@@ -69,6 +79,18 @@ export function ContactEmailCard({ initialEmail }: { initialEmail: string | null
             onChange={(e) => setEmail(e.target.value)}
           />
         </div>
+        {dirty && (
+          <div className="flex-1">
+            <Input
+              type="password"
+              label="Your password"
+              autoComplete="current-password"
+              placeholder="Needed to change this email"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+        )}
         <Button onClick={save} loading={busy} disabled={!dirty}>
           {saved ? "Update" : "Save"}
         </Button>
