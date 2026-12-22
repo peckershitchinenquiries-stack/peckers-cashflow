@@ -23,7 +23,8 @@ function failure(err: unknown): { ok: false; error: string } {
   if (err instanceof XeroReconnectRequired) {
     return { ok: false, error: `${err.message} Create a new connect link and ask the Xero owner to approve it again.` };
   }
-  return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  console.error("[xero]", err);
+  return { ok: false, error: "Something went wrong with the Xero connection. Please try again." };
 }
 
 export async function createXeroConnectLinkAction(): Promise<Result<{ url: string; expiresAt: string }>> {

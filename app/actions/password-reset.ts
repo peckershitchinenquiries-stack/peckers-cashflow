@@ -342,9 +342,15 @@ export async function completePasswordReset(input: {
       // The token is already spent (burning it first is what makes the race
       // above safe), so this link is finished either way — say so, rather than
       // leaving them retrying a dead link.
+      // Supabase's own wording is only logged: "should be different from the old
+      // password" would confirm a guess.
+      console.error("[password-reset] password update failed:", pwErr.message);
       return {
         ok: false,
-        error: `${pwErr.message}. Please request a new reset link and try again.`,
+        error:
+          pwErr.code === "weak_password"
+            ? "That password is too easy to guess. Please request a new reset link and choose a stronger one."
+            : "Could not set that password. Please request a new reset link and try again.",
       };
     }
 

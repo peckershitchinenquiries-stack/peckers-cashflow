@@ -110,6 +110,7 @@ export async function POST(): Promise<Response> {
       }
     });
   } catch (err) {
-    return jsonError(500, err instanceof Error ? err.message : String(err));
+    console.error("[ask/brief]", err);
+    return jsonError(500, "Something went wrong. Please try again.");
   }
 }

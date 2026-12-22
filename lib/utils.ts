@@ -718,10 +718,18 @@ export function percentDelta(a: number, baseline: number): number {
 }
 
 // ---------------- CSV ----------------
+const CSV_NUMBER = /^[+-]?(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+
+// Excel runs a cell starting with one of these as a formula, and names and notes
+// come from staff. Real numbers are left alone: a quoted "-12.50" can't be summed.
+function neutraliseFormula(s: string): string {
+  return /^[=+\-@\t\r]/.test(s) && !CSV_NUMBER.test(s) ? `'${s}` : s;
+}
+
 export function toCSV(headers: string[], rows: (string | number)[][]) {
   const escape = (v: string | number) => {
-    const s = String(v ?? "");
-    if (s.includes(",") || s.includes("\"") || s.includes("\n")) {
+    const s = neutraliseFormula(String(v ?? ""));
+    if (s.includes(",") || s.includes("\"") || s.includes("\n") || s.includes("\r")) {
       return `"${s.replace(/"/g, '""')}"`;
     }
     return s;

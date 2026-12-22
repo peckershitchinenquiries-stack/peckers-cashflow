@@ -17,7 +17,7 @@
 
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase-admin";
-import { sendEmail } from "@/lib/email";
+import { escapeHtml, sendEmail } from "@/lib/email";
 import { addDays, formatDDMMYYYY, toISODate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -53,7 +53,7 @@ async function handle(req: Request) {
     (x): x is string => Boolean(x),
   );
 
-  const list = missing.map((s) => `<li>${s.name}</li>`).join("");
+  const list = missing.map((s) => `<li>${escapeHtml(s.name)}</li>`).join("");
   const html =
     `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;">` +
     `<h2 style="margin:0 0 8px;">Missing cash entry — ${formatDDMMYYYY(yesterday)}</h2>` +

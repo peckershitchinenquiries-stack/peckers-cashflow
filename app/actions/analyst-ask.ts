@@ -21,7 +21,8 @@ const MAX_BRIEF_CHARS = 20_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function fail(err: unknown): { ok: false; error: string } {
-  return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  console.error("[analyst-ask]", err);
+  return { ok: false, error: "Something went wrong. Please try again." };
 }
 
 function done(): { ok: true } {

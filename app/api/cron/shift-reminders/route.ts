@@ -88,7 +88,8 @@ function londonNow(d: Date): { dateIso: string; minutes: number } {
 }
 
 type EffShift = { start: string; end: string | null; storeId: string | null };
-type SendResult = { sent: number; skipped: number; detail: Array<{ name: string; type: ReminderType; delivered: number }> };
+// Counts only: the response is printed by schedulers, so it must not name staff.
+type SendResult = { sent: number; skipped: number; delivered: number };
 
 const hhmm = (t: string | null) => (t ? t.slice(0, 5) : "");
 
@@ -102,7 +103,6 @@ async function maybeRemind(opts: {
   admin: SupabaseClient;
   kind: "employee" | "manager";
   id: string;
-  name: string;
   eff: EffShift;
   clockedIn: boolean;
   clockedOut: boolean;
@@ -114,7 +114,7 @@ async function maybeRemind(opts: {
   clockHref: string;
   send: (admin: SupabaseClient, id: string, payload: PushPayload) => Promise<number>;
 }): Promise<SendResult> {
-  const { admin, id, name, eff, clockedIn, clockedOut, storeName, dateIso, nowMin } = opts;
+  const { admin, id, eff, clockedIn, clockedOut, storeName, dateIso, nowMin } = opts;
   const startMin = timeToMinutes(eff.start);
   const endMin = eff.end ? timeToMinutes(eff.end) : null;
 
@@ -153,7 +153,7 @@ async function maybeRemind(opts: {
     }
   }
 
-  const result: SendResult = { sent: 0, skipped: 0, detail: [] };
+  const result: SendResult = { sent: 0, skipped: 0, delivered: 0 };
 
   for (const c of candidates) {
     // Claim the send first: insert the once-per-day log row. If it already
@@ -189,9 +189,8 @@ async function maybeRemind(opts: {
       continue;
     }
 
-    const delivered = await opts.send(admin, id, c.payload);
+    result.delivered += await opts.send(admin, id, c.payload);
     result.sent += 1;
-    result.detail.push({ name, type: c.type, delivered });
   }
 
   return result;
@@ -257,7 +256,7 @@ async function handle(req: Request) {
 
   let sent = 0;
   let skipped = 0;
-  const detail: Array<{ name: string; type: ReminderType; delivered: number }> = [];
+  let delivered = 0;
 
   // ---------------- Employees ----------------
   if (employeeIds.length > 0) {
@@ -362,7 +361,6 @@ async function handle(req: Request) {
           admin,
           kind: "employee",
           id: emp.id,
-          name: emp.name,
           eff,
           clockedIn,
           clockedOut,
@@ -376,7 +374,7 @@ async function handle(req: Request) {
         });
         sent += r.sent;
         skipped += r.skipped;
-        detail.push(...r.detail);
+        delivered += r.delivered;
       }
     }
   }
@@ -412,7 +410,6 @@ async function handle(req: Request) {
         admin,
         kind: "manager",
         id: mgr.id,
-        name: mgr.name ?? mgr.email,
         eff,
         clockedIn: !!clk?.clock_in_at,
         clockedOut: !!clk?.clock_out_at,
@@ -426,7 +423,7 @@ async function handle(req: Request) {
       });
       sent += r.sent;
       skipped += r.skipped;
-      detail.push(...r.detail);
+      delivered += r.delivered;
     }
   }
 
@@ -441,7 +438,8 @@ async function handle(req: Request) {
     sent,
     skipped,
     autoClosed,
-    detail,
+    // Devices that accepted a push, across everyone in `sent`.
+    delivered,
   });
 }
 
