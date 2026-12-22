@@ -31,6 +31,7 @@ import {
 } from "@/lib/supabase-admin";
 import { isEmailConfigured, sendEmail } from "@/lib/email";
 import { isValidEmail, normalizeContactEmail } from "@/lib/credentials";
+import { checkThrottle, recordAttempt } from "@/lib/login-throttle";
 import {
   MAX_RESET_REQUESTS_PER_HOUR,
   MIN_PASSWORD_LENGTH,
@@ -74,7 +75,7 @@ async function auditReset(
   }
 }
 
-/** Caller IP, for forensics only — never trusted for any decision. */
+/** Caller IP. Limits how fast one network can ask; never authorises anything. */
 function requestIp(): string | null {
   const h = headers();
   const fwd = h.get("x-forwarded-for");
@@ -84,6 +85,9 @@ function requestIp(): string | null {
 
 export type ResetRequestResult = { ok: boolean; error?: string };
 
+// Longer than a normal send, so a hit and a miss take the same time to answer.
+const RESPONSE_FLOOR_MS = 2000;
+
 /**
  * Step 1 — someone enters their email on /forgot-password.
  *
@@ -91,7 +95,8 @@ export type ResetRequestResult = { ok: boolean; error?: string };
  * failures surfaced are ones that are TRUE FOR EVERYONE (bad address format,
  * email/service-role not configured): those leak nothing about who has an
  * account, and staying silent about them would leave a user waiting on a mail
- * that was never going to arrive.
+ * that was never going to arrive. Anything that fails after the lookup is only
+ * logged, because a made-up address could never fail there.
  */
 export async function requestPasswordReset(input: {
   email: string;
@@ -128,10 +133,24 @@ export async function requestPasswordReset(input: {
     };
   }
 
-  // Same answer for a hit and a miss.
-  const generic: ResetRequestResult = { ok: true };
+  const startedAt = Date.now();
+  await sendResetLink(email, baseUrl);
+  const remaining = RESPONSE_FLOOR_MS - (Date.now() - startedAt);
+  if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
+  return { ok: true };
+}
 
+async function sendResetLink(email: string, baseUrl: string): Promise<void> {
   try {
+    // Per network, and counted before the lookup so misses are limited too.
+    const ip = requestIp();
+    const gate = await checkThrottle("password_reset", email, ip);
+    if (!gate.allowed) {
+      console.warn("[password-reset] too many requests from one network");
+      return;
+    }
+    await recordAttempt("password_reset", email, ip, false);
+
     const admin = createAdminClient();
 
     // .eq, not .ilike: ilike would treat % and _ in an address as wildcards, so
@@ -145,43 +164,55 @@ export async function requestPasswordReset(input: {
 
     if (lookupErr) {
       console.error("[password-reset] lookup failed:", lookupErr.message);
-      return generic;
+      return;
     }
-    if (!account) return generic;
+    if (!account) return;
 
-    // ---- rate limit: count BEFORE burning, so burnt rows still count ----
+    // ---- rate limit: insert FIRST, then count ----
+    // Counting first let simultaneous requests all read the same old count.
+    const token = generateResetToken();
+    const { data: issued, error: insErr } = await admin
+      .from("password_reset_tokens")
+      .insert({
+        user_id: account.id,
+        token_hash: hashResetToken(token),
+        expires_at: resetTokenExpiry().toISOString(),
+        requested_ip: ip,
+      })
+      .select("id, created_at")
+      .single();
+    if (insErr || !issued) {
+      console.error("[password-reset] token insert failed:", insErr?.message);
+      return;
+    }
+
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    const { count } = await admin
+    const { count, error: countErr } = await admin
       .from("password_reset_tokens")
       .select("id", { count: "exact", head: true })
       .eq("user_id", account.id)
       .gte("created_at", oneHourAgo);
 
-    if ((count ?? 0) >= MAX_RESET_REQUESTS_PER_HOUR) {
-      // Silent: telling them they're rate-limited would confirm the account exists.
-      console.warn(`[password-reset] rate limited for account ${account.id}`);
-      return generic;
+    if (countErr || count === null || count > MAX_RESET_REQUESTS_PER_HOUR) {
+      // Silent: telling them they're rate-limited would confirm the account
+      // exists. The unsent token is removed so refusals don't extend the wait,
+      // and the links already emailed stay good.
+      console.warn(
+        `[password-reset] not sent for account ${account.id}:`,
+        countErr?.message ?? "rate limited",
+      );
+      await admin.from("password_reset_tokens").delete().eq("id", issued.id);
+      return;
     }
 
-    // Burn any live tokens: only the newest link should ever work. Marked used
-    // rather than deleted so they still count toward the rate limit above.
+    // Burn the OLDER live tokens: only the newest link should ever work. Marked
+    // used rather than deleted so they still count toward the rate limit above.
     await admin
       .from("password_reset_tokens")
       .update({ used_at: new Date().toISOString() })
       .eq("user_id", account.id)
+      .lt("created_at", issued.created_at)
       .is("used_at", null);
-
-    const token = generateResetToken();
-    const { error: insErr } = await admin.from("password_reset_tokens").insert({
-      user_id: account.id,
-      token_hash: hashResetToken(token),
-      expires_at: resetTokenExpiry().toISOString(),
-      requested_ip: requestIp(),
-    });
-    if (insErr) {
-      console.error("[password-reset] token insert failed:", insErr.message);
-      return { ok: false, error: "Something went wrong. Please try again." };
-    }
 
     const role = (account.role as AllowedUserRole) ?? "employee";
     const { subject, html, text } = buildResetEmail({
@@ -193,11 +224,8 @@ export async function requestPasswordReset(input: {
 
     const sent = await sendEmail({ recipients: [email], subject, html, text });
     if (!sent.sent) {
-      // Delivery is a global concern (bad key, provider down), not a per-account
-      // one, so surfacing it doesn't identify anyone — and silently claiming
-      // success would strand them.
       console.error("[password-reset] send failed:", sent.reason);
-      return { ok: false, error: "We couldn't send the email. Please try again shortly." };
+      return;
     }
 
     await auditReset(admin, {
@@ -206,11 +234,8 @@ export async function requestPasswordReset(input: {
       actor_email: email,
       changes: { role, username: account.username },
     });
-
-    return generic;
   } catch (err) {
     console.error("[password-reset] request failed:", err);
-    return { ok: false, error: "Something went wrong. Please try again." };
   }
 }
 

@@ -155,7 +155,7 @@ export async function middleware(req: NextRequest) {
       const { data, error } = await supabase
         .from("allowed_users")
         .select("*")
-        .ilike("email", email)
+        .eq("email", email.toLowerCase())
         .maybeSingle();
       if (error) {
         console.error("[Middleware] allowed_users query error:", error.message);

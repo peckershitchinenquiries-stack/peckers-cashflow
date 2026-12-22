@@ -23,6 +23,7 @@
 // =============================================================
 
 import { NextResponse } from "next/server";
+import { hasBearerSecret } from "@/lib/secret-compare";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 import { autoCloseOpenClocks, londonDateISO } from "@/lib/auto-clock-out";
 
@@ -30,9 +31,7 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 function authorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  return (req.headers.get("authorization") ?? "") === `Bearer ${secret}`;
+  return hasBearerSecret(req, process.env.CRON_SECRET);
 }
 
 async function handle(req: Request) {

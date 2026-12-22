@@ -1,7 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
+import {
+  createServerSupabase,
+  getSessionUser,
+  getSessionUserAnyPassword,
+} from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 import { findEmployeeForUser } from "@/lib/employee-lookup";
 import {
@@ -167,12 +171,10 @@ export async function updateOwnContactEmail(input: {
     .eq("id", user.allowed.id);
 
   if (error) {
-    if (error.code === "23505") {
-      throw new Error(
-        "That email is already used by another account. Please use your own address.",
-      );
-    }
-    throw new Error(error.message);
+    // One message for every failure: "already used" would let anyone signed in
+    // test which addresses belong to staff.
+    console.error("[self] contact email update failed:", error.message);
+    return { ok: false, error: "Could not save that address. Please check it, or ask your admin." };
   }
 
   await writeAudit({
@@ -205,7 +207,7 @@ export async function changeOwnPassword(input: {
   current_password: string;
   new_password: string;
 }): Promise<{ ok: true; flagCleared: boolean } | { ok: false; error: string }> {
-  const user = await getSessionUser();
+  const user = await getSessionUserAnyPassword();
   if (!user || !user.email || !user.allowed) {
     return { ok: false, error: "You're signed out. Sign in and try again." };
   }

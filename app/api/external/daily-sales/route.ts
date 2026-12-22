@@ -15,6 +15,7 @@
 // =============================================================
 
 import { NextResponse } from "next/server";
+import { hasBearerSecret } from "@/lib/secret-compare";
 import { createAdminClient } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
@@ -34,9 +35,7 @@ function londonToday(): string {
 }
 
 function authorized(req: Request): boolean {
-  const secret = process.env.EXTERNAL_API_SECRET;
-  if (!secret) return false;
-  return (req.headers.get("authorization") ?? "") === `Bearer ${secret}`;
+  return hasBearerSecret(req, process.env.EXTERNAL_API_SECRET);
 }
 
 export async function GET(req: Request) {

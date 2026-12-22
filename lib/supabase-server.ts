@@ -84,7 +84,11 @@ export function createServerSupabase() {
 // is its own request — the cache does NOT carry over from the page render that
 // preceded it, so every action pays this in full. That is what makes the cost
 // of the verification below worth caring about.
-export const getSessionUser = cache(async () => {
+//
+// Includes accounts still on an admin-issued temporary password. Only what the
+// forced change-password screen needs may use it; everything else wants
+// getSessionUser below, which refuses them.
+export const getSessionUserAnyPassword = cache(async () => {
   try {
     const supabase = createServerSupabase();
 
@@ -122,7 +126,7 @@ export const getSessionUser = cache(async () => {
     const { data: allowed } = await supabase
       .from("allowed_users")
       .select("*")
-      .ilike("email", email)
+      .eq("email", email.toLowerCase())
       .maybeSingle();
 
     return {
@@ -138,6 +142,13 @@ export const getSessionUser = cache(async () => {
     throw err;
   }
 });
+
+// The middleware sends temporary-password accounts to /change-password, but a
+// server action can be posted to that page too, so the flag is enforced here.
+export async function getSessionUser() {
+  const user = await getSessionUserAnyPassword();
+  return user?.allowed?.must_change_password === true ? null : user;
+}
 
 // Fast path for PAGE/LAYOUT renders only: read the identity the middleware
 // already validated this request and stashed in (forgery-proof) headers,
@@ -163,8 +174,9 @@ function sessionUserFromHeaders(): SessionUser | null {
 // Use in protected pages. If the session lookup fails or returns no user, we
 // redirect to /login instead of letting the page crash on a null assertion.
 export async function requireUser() {
-  const user = sessionUserFromHeaders() ?? (await getSessionUser());
+  const user = sessionUserFromHeaders() ?? (await getSessionUserAnyPassword());
   if (!user) redirect("/login");
+  if (user.allowed?.must_change_password === true) redirect("/change-password");
   return user;
 }
 
@@ -174,8 +186,9 @@ export async function requireUser() {
 //  - wrong role -> that role's own portal home
 // Returns the user plus a guaranteed non-null `role`.
 export async function requireRole(allowedRoles: AllowedUserRole[]) {
-  const user = sessionUserFromHeaders() ?? (await getSessionUser());
+  const user = sessionUserFromHeaders() ?? (await getSessionUserAnyPassword());
   if (!user) redirect("/login");
+  if (user.allowed?.must_change_password === true) redirect("/change-password");
   const role = user.allowed?.role as AllowedUserRole | undefined;
   if (!role) redirect("/access-denied");
   if (!allowedRoles.includes(role)) redirect(PORTAL_HOME[role]);

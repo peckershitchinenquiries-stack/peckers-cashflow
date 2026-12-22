@@ -1,6 +1,6 @@
 "use server";
 
-import { getSessionUser } from "@/lib/supabase-server";
+import { getSessionUserAnyPassword } from "@/lib/supabase-server";
 import { checkThrottle, recordAttempt, requestIp } from "@/lib/login-throttle";
 
 type Verdict = { ok: true } | { ok: false; error: string };
@@ -20,7 +20,7 @@ export async function checkSignIn(email: string): Promise<Verdict> {
 export async function reportSignIn(email: string, succeeded: boolean): Promise<void> {
   const ip = requestIp();
   if (succeeded) {
-    const user = await getSessionUser();
+    const user = await getSessionUserAnyPassword();
     if (user?.email && user.email.toLowerCase() === email.trim().toLowerCase()) {
       await recordAttempt("login", email, ip, true);
     }

@@ -74,7 +74,7 @@ export function LoginForm({ portal }: { portal: Portal }) {
       const { data: allowed, error: chkErr } = await supabase
         .from("allowed_users")
         .select("role")
-        .ilike("email", data.user.email)
+        .eq("email", data.user.email.toLowerCase())
         .maybeSingle();
 
       if (chkErr || !allowed) {

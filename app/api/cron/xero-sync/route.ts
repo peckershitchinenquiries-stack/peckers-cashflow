@@ -19,6 +19,7 @@
 // =============================================================
 
 import { NextResponse } from "next/server";
+import { hasBearerSecret } from "@/lib/secret-compare";
 import { ALL_SYNC_PARTS, isIsoDay, sync, type SyncMode, type SyncPart } from "@/lib/integrations/xero-sync";
 import { xeroConfigMissing } from "@/lib/integrations/xero";
 
@@ -27,9 +28,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 function authorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  return (req.headers.get("authorization") ?? "") === `Bearer ${secret}`;
+  return hasBearerSecret(req, process.env.CRON_SECRET);
 }
 
 function bad(error: string, status = 400) {

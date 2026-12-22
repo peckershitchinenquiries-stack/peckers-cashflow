@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "crypto";
 import type { NextRequest } from "next/server";
 import {
   STATE_TTL_MS,
@@ -7,16 +6,11 @@ import {
   linkIsUsable,
   xeroConfigMissing,
 } from "@/lib/integrations/xero";
+import { sameSecret } from "@/lib/secret-compare";
 import { XERO_COOKIE_PATH, XERO_STATE_COOKIE, escapeHtml, xeroPage } from "@/lib/integrations/xero-pages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-function sameValue(a: string, b: string): boolean {
-  const ab = Buffer.from(a);
-  const bb = Buffer.from(b);
-  return ab.length === bb.length && timingSafeEqual(ab, bb);
-}
 
 function withClearedCookie(res: Response): Response {
   res.headers.append("Set-Cookie", `${XERO_STATE_COOKIE}=; Path=${XERO_COOKIE_PATH}; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
@@ -44,7 +38,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const state = params.get("state") ?? "";
   const code = params.get("code") ?? "";
   const cookieState = req.cookies.get(XERO_STATE_COOKIE)?.value ?? "";
-  if (!state || !code || !cookieState || !sameValue(state, cookieState)) {
+  if (!state || !code || !cookieState || !sameSecret(state, cookieState)) {
     return withClearedCookie(
       xeroPage({ title: "Couldn't connect", status: 400, body: `<h1>That didn't work</h1><p>The sign-in couldn't be matched to this browser. This can happen if the page was opened on a different device or took too long.</p>${ASK_AGAIN}` }),
     );

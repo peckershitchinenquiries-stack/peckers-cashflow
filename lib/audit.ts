@@ -1,5 +1,5 @@
 import "server-only";
-import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
+import { createServerSupabase, getSessionUserAnyPassword } from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 
 /**
@@ -18,7 +18,7 @@ export async function writeAudit(input: {
   changes?: Record<string, unknown> | null;
 }) {
   try {
-    const user = await getSessionUser();
+    const user = await getSessionUserAnyPassword();
     const writer = isProvisioningConfigured() ? createAdminClient() : createServerSupabase();
     const { error } = await writer.from("audit_log").insert({
       actor_id: user?.id ?? null,

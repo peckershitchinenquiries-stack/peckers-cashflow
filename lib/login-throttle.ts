@@ -9,7 +9,8 @@ const WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILS_PER_ACCOUNT = 5;
 const MAX_FAILS_PER_IP = 20;
 
-export type AttemptKind = "login" | "bank_password";
+// password_reset counts every request, found or not: "failed" just means asked.
+export type AttemptKind = "login" | "bank_password" | "password_reset";
 
 export type ThrottleVerdict = { allowed: true } | { allowed: false; retryInMinutes: number; message: string };
 

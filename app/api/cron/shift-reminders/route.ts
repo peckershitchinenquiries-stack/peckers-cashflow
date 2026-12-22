@@ -33,6 +33,7 @@
 // =============================================================
 
 import { NextResponse } from "next/server";
+import { hasBearerSecret } from "@/lib/secret-compare";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 import {
@@ -60,9 +61,7 @@ const CLOCK_OUT_WINDOW_MIN = 240;
 const CLOCK_IN_FALLBACK_WINDOW_MIN = 300;
 
 function authorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) return false;
-  return (req.headers.get("authorization") ?? "") === `Bearer ${secret}`;
+  return hasBearerSecret(req, process.env.CRON_SECRET);
 }
 
 /**
