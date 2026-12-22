@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
+import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 import { resolveActiveStoreId } from "@/lib/types";
 import { writeAudit } from "@/lib/audit";
 import { scanForAlertsBackground } from "./alerts";
@@ -70,6 +71,14 @@ function revalidateCashFlow() {
   ]) {
     revalidatePath(p);
   }
+}
+
+/**
+ * Locking and unlocking go through the server's client: migration 088 refuses
+ * them from a browser session, so confirmPayout's checks can't be skipped.
+ */
+function payoutLockWriter(fallback: SupabaseClient): SupabaseClient {
+  return isProvisioningConfigured() ? createAdminClient() : fallback;
 }
 
 /** Monday → that week's Tuesday (payment day). */
@@ -832,7 +841,7 @@ export async function confirmPayout(input: { payout_id: string }): Promise<{ ok:
     );
   }
 
-  const { error } = await supabase
+  const { data: locked, error } = await payoutLockWriter(supabase)
     .from("cash_payouts")
     .update({
       status: "confirmed",
@@ -851,8 +860,13 @@ export async function confirmPayout(input: { payout_id: string }): Promise<{ ok:
       confirmed_by_name: user.allowed!.name ?? user.email,
       confirmed_at: new Date().toISOString(),
     })
-    .eq("id", input.payout_id);
+    .eq("id", input.payout_id)
+    // The lock trigger lets the server's client through, so a second confirm
+    // racing this one has to be refused here.
+    .eq("locked", false)
+    .select("id");
   if (error) throw new Error(error.message);
+  if (!locked?.length) throw new Error("This payout is already confirmed.");
 
   await writeAudit({
     action: "confirm",
@@ -872,7 +886,7 @@ export async function unlockPayout(input: { payout_id: string }): Promise<{ ok: 
     throw new Error("Only Super Admins can unlock a confirmed payout.");
   }
   const supabase = createServerSupabase();
-  const { error } = await supabase
+  const { error } = await payoutLockWriter(supabase)
     .from("cash_payouts")
     .update({
       status: "draft",
