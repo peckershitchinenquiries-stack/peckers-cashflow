@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 
 const BUCKET = "avatars";
 const MAX_BYTES = 1024 * 1024;

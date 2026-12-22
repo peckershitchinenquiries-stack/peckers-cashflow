@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
 import { createAdminClient, findAuthUserByEmail } from "@/lib/supabase-admin";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import {
   buildLoginEmail,
   normalizeContactEmail,

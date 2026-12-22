@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getSessionUser } from "@/lib/supabase-server";
 import { createAdminClient } from "@/lib/supabase-admin";
 import { resolveActiveStoreId, type ActionResult } from "@/lib/types";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 
 /**
  * Switch the store a manager is operating as (multi-store, migration 020).

@@ -60,6 +60,15 @@ export type DeliveryInput = {
  */
 export const MAX_DELIVERIES_PER_SHIFT = 150;
 
+/** A driver's self-reported count: blanks and negatives read as 0, as they always have; above the bound is refused. */
+export function boundedSelfDeliveryCount(v: number | null | undefined, label: string): number {
+  const n = Math.max(0, Number(v) || 0);
+  if (n > MAX_DELIVERIES_PER_SHIFT) {
+    throw new Error(`${label} looks wrong — ${Math.round(n)} is above ${MAX_DELIVERIES_PER_SHIFT}.`);
+  }
+  return n;
+}
+
 /**
  * Validate and normalise submitted delivery counts. Shared by every write path
  * — clock-out, manual entry, Daily Approval — so all of them agree on what a

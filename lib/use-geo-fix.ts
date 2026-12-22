@@ -33,6 +33,7 @@ import {
   type Fix,
 } from "@/lib/geolocation";
 import { appLocationSettingsPath, peckersAppPlatform } from "@/lib/is-native-app";
+import { checkSimulatedLocation } from "@/lib/native-location";
 import {
   FIX_RESUME_GRACE_MS,
   FIX_REUSE_AT_PRESS_MS,
@@ -55,7 +56,7 @@ export type GeoState =
   | { status: "denied" | "error"; message: string; blocked?: boolean };
 
 /** A fix plus the age the server needs to judge whether it is still current. */
-export type SubmittableFix = Fix & { ageMs: number };
+export type SubmittableFix = Fix & { ageMs: number; simulated: boolean | null };
 
 export type RankedStore = { store: Store; distance: number; inRange: boolean };
 
@@ -218,13 +219,17 @@ export function useGeoFix({
    * the browser did or did not fire.
    */
   const acquireForSubmit = React.useCallback(async (): Promise<SubmittableFix> => {
+    // Asked in parallel with the fix, so it adds no wait when GPS is the slower.
+    const simulatedCheck = checkSimulatedLocation();
     const cached = current.current;
     if (cached && performance.now() - cached.capturedAt < FIX_REUSE_AT_PRESS_MS) {
-      return { ...cached.fix, ageMs: Math.round(performance.now() - cached.capturedAt) };
+      const simulated = await simulatedCheck;
+      return { ...cached.fix, ageMs: Math.round(performance.now() - cached.capturedAt), simulated };
     }
     const fix = await acquire();
     const capturedAt = current.current?.capturedAt ?? performance.now();
-    return { ...fix, ageMs: Math.round(performance.now() - capturedAt) };
+    const simulated = await simulatedCheck;
+    return { ...fix, ageMs: Math.round(performance.now() - capturedAt), simulated };
   }, [acquire]);
 
   // First capture, then keep it from going stale while the page is watched.

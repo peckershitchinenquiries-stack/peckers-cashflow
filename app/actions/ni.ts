@@ -5,7 +5,7 @@ import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
 import { resolveActiveStoreId } from "@/lib/types";
 import { loadManualNiRows, loadNiRows } from "@/lib/ni-data";
 import type { ManualNiRow, NiRow } from "@/components/ni/NiMonthlyView";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 
 type SessionUser = NonNullable<Awaited<ReturnType<typeof getSessionUser>>>;
 

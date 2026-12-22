@@ -5,8 +5,9 @@
 // Vercel cron. If a manager forgot to record yesterday's cash entry for a
 // store, this emails Rishi a reminder. Intended to run ~3pm the next day.
 //
-// Auth: send the shared secret as `Authorization: Bearer <CRON_SECRET>`
-// (or `?secret=<CRON_SECRET>`). Returns 401 otherwise.
+// Auth: send the shared secret as `Authorization: Bearer <CRON_SECRET>`.
+// No ?secret= fallback, so the secret never lands in access logs. Returns 401
+// otherwise.
 //
 // Env:
 //   CRON_SECRET        — shared secret guarding this endpoint
@@ -24,10 +25,7 @@ export const dynamic = "force-dynamic";
 function authorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;
-  const auth = req.headers.get("authorization") ?? "";
-  if (auth === `Bearer ${secret}`) return true;
-  const url = new URL(req.url);
-  return url.searchParams.get("secret") === secret;
+  return (req.headers.get("authorization") ?? "") === `Bearer ${secret}`;
 }
 
 async function handle(req: Request) {

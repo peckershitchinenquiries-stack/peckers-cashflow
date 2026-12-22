@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import { shiftHours, shiftRangesOverlap, todayISO } from "@/lib/utils";
 import { presetTimes, DEFAULT_SETTINGS } from "@/lib/settings";
 import { hasRole, resolveActiveStoreId, type ShiftPreset } from "@/lib/types";

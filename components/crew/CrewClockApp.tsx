@@ -409,6 +409,7 @@ export function CrewClockApp({
         longitude: fix.lng,
         accuracy: fix.accuracy,
         fix_age_ms: fix.ageMs,
+        location_simulated: fix.simulated,
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -450,6 +451,7 @@ export function CrewClockApp({
         longitude: fix.lng,
         accuracy: fix.accuracy,
         fix_age_ms: fix.ageMs,
+        location_simulated: fix.simulated,
         short_deliveries_count: isDriver ? Number(shortDeliveries) || 0 : null,
         long_deliveries_count: isDriver ? Number(longDeliveries) || 0 : null,
         extra_short_deliveries: isDriver ? Number(extraShort) || 0 : null,

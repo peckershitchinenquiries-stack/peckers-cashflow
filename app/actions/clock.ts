@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabase } from "@/lib/supabase-server";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import { scanForAlertsBackground } from "./alerts";
 import {
   formatDDMMYYYY,
@@ -16,10 +16,12 @@ import {
   MAX_AUTO_SHIFT_HOURS,
   resolveManualClockOut,
 } from "@/lib/auto-clock-out";
+import { crewClockWriter } from "@/lib/supabase-admin";
 import {
   addSession,
   adoptHeaderIntoSession,
   applyDayDeliveryTotal,
+  boundedSelfDeliveryCount,
   closeSession,
   findOpenSession,
   normaliseDeliveryInput,
@@ -57,6 +59,7 @@ type ClockOutInput = {
   accuracy?: number | null;
   /** Age of the fix in ms — see ReportedFix. Stale positions are refused. */
   fix_age_ms: number | null;
+  location_simulated?: boolean | null;
   short_deliveries_count?: number | null;
   long_deliveries_count?: number | null;
   extra_short_deliveries?: number | null;
@@ -75,6 +78,7 @@ async function performClockOut(input: ClockOutInput) {
 
   const employee = await getEmployeeForUser(user.id, user.email);
   if (!employee) throw new Error("Your account is not linked to a crew profile.");
+  const writer = crewClockWriter(supabase);
 
   // Resolve the shift being closed from the OPEN SESSION, not from today's
   // date: a shift that started at 22:00 and runs past midnight is clocked out
@@ -98,7 +102,7 @@ async function performClockOut(input: ClockOutInput) {
     }
     // Clocked in under the pre-029 build, clocking out after the deploy: the
     // header has the shift but no session row. Adopt it, then close it.
-    session = await adoptHeaderIntoSession(supabase, {
+    session = await adoptHeaderIntoSession(writer, {
       ...existing,
       id: existing.id,
       employee_id: employee.id,
@@ -120,6 +124,7 @@ async function performClockOut(input: ClockOutInput) {
       lng: input.longitude,
       accuracy: input.accuracy,
       ageMs: input.fix_age_ms,
+      simulated: input.location_simulated,
     },
     { actorEmail: user.email, employeeId: employee.id, action: "clock_out" },
   );
@@ -157,16 +162,16 @@ async function performClockOut(input: ClockOutInput) {
   // that shift; the day's total is the SUM of its shifts, written by
   // recomputeDayHeader below. Before 033 this overwrote a single day-level
   // column, so a second clock-out silently erased the morning's drops.
-  const closedOk = await closeSession(supabase, session.id, {
+  const closedOk = await closeSession(writer, session.id, {
     clockOutAt: now,
     lat: input.latitude,
     lng: input.longitude,
     deliveries: isDriver
       ? {
-          short: Math.max(0, Number(input.short_deliveries_count) || 0),
-          long: Math.max(0, Number(input.long_deliveries_count) || 0),
-          extraShort: Math.max(0, Number(input.extra_short_deliveries) || 0),
-          extraLong: Math.max(0, Number(input.extra_long_deliveries) || 0),
+          short: boundedSelfDeliveryCount(input.short_deliveries_count, "Short deliveries"),
+          long: boundedSelfDeliveryCount(input.long_deliveries_count, "Long deliveries"),
+          extraShort: boundedSelfDeliveryCount(input.extra_short_deliveries, "Extra short deliveries"),
+          extraLong: boundedSelfDeliveryCount(input.extra_long_deliveries, "Extra long deliveries"),
           extraShortReason: input.extra_short_reason?.trim() || null,
           extraLongReason: input.extra_long_reason?.trim() || null,
         }
@@ -176,7 +181,7 @@ async function performClockOut(input: ClockOutInput) {
 
   // Header last: first-in / last-out / summed hours AND summed deliveries all
   // come from the sessions.
-  const { workedHours, lastOut } = await recomputeDayHeader(supabase, existing.id);
+  const { workedHours, lastOut } = await recomputeDayHeader(writer, existing.id);
 
   // If a shift was auto-created at clock-in, stamp the real worked window on its
   // cell — one cell per store, each carrying only that store's latest clock-out
@@ -238,8 +243,10 @@ async function performUpdateDeliveryCount(input: DeliveryCountInput) {
     throw new Error("Only drivers can update deliveries.");
   }
 
-  const extraShort = Math.max(0, Number(input.extra_short_deliveries) || 0);
-  const extraLong = Math.max(0, Number(input.extra_long_deliveries) || 0);
+  const short = boundedSelfDeliveryCount(input.short_count, "Short deliveries");
+  const long = boundedSelfDeliveryCount(input.long_count, "Long deliveries");
+  const extraShort = boundedSelfDeliveryCount(input.extra_short_deliveries, "Extra short deliveries");
+  const extraLong = boundedSelfDeliveryCount(input.extra_long_deliveries, "Extra long deliveries");
   if (extraShort > 0 && !input.extra_short_reason?.trim()) {
     throw new Error("Please give a reason for the extra short deliveries.");
   }
@@ -255,16 +262,17 @@ async function performUpdateDeliveryCount(input: DeliveryCountInput) {
   if (!session) throw new Error("You're not clocked in — clock in before logging deliveries.");
 
   const clockEventId = session.clock_event_id;
-  await setSessionDeliveries(supabase, session.id, {
-    short: Math.max(0, Number(input.short_count) || 0),
-    long: Math.max(0, Number(input.long_count) || 0),
+  const writer = crewClockWriter(supabase);
+  await setSessionDeliveries(writer, session.id, {
+    short,
+    long,
     extraShort,
     extraLong,
     extraShortReason: input.extra_short_reason?.trim() || null,
     extraLongReason: input.extra_long_reason?.trim() || null,
   });
   // Roll the shift's counts up into the day header every reader still uses.
-  await recomputeDayHeader(supabase, clockEventId);
+  await recomputeDayHeader(writer, clockEventId);
 
   await writeAudit({
     action: "update_deliveries",

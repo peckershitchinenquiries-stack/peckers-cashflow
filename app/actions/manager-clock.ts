@@ -35,7 +35,7 @@ import {
   type DeliveryInput,
 } from "@/lib/clock-sessions";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 
 /**
  * Rebuild a manager's day header with sight of EVERY shift. RLS shows a manager
@@ -94,6 +94,7 @@ type ClockInput = {
   accuracy?: number | null;
   /** Age of the fix in ms — see ReportedFix. Stale positions are refused. */
   fix_age_ms: number | null;
+  location_simulated?: boolean | null;
 };
 
 /**
@@ -143,6 +144,7 @@ async function performManagerClockIn(input: ClockInput) {
       lng: input.longitude,
       accuracy: input.accuracy,
       ageMs: input.fix_age_ms,
+      simulated: input.location_simulated,
     },
     { actorEmail: user.email, managerId, action: "clock_in" },
   );
@@ -294,6 +296,7 @@ async function performManagerClockOut(input: ManagerClockOutInput) {
       lng: input.longitude,
       accuracy: input.accuracy,
       ageMs: input.fix_age_ms,
+      simulated: input.location_simulated,
     },
     { actorEmail: user.email, managerId, action: "clock_out" },
   );

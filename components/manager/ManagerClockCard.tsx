@@ -193,6 +193,7 @@ export function ManagerClockCard({
         longitude: fix.lng,
         accuracy: fix.accuracy,
         fix_age_ms: fix.ageMs,
+        location_simulated: fix.simulated,
       };
       const res =
         phase === "out"

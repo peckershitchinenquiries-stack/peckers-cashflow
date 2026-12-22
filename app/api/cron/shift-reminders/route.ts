@@ -17,8 +17,9 @@
 // manager_push_reminders) guarantees each reminder still only goes out once.
 // For tighter timing, point cron-job.org at this URL instead (see repo docs).
 //
-// Auth: send the shared secret as `Authorization: Bearer <CRON_SECRET>`
-// (or `?secret=<CRON_SECRET>`). Returns 401 otherwise.
+// Auth: send the shared secret as `Authorization: Bearer <CRON_SECRET>`.
+// No ?secret= fallback, so the secret never lands in access logs. Returns 401
+// otherwise.
 //
 // Env:
 //   CRON_SECRET                   — shared secret guarding this endpoint
@@ -61,10 +62,7 @@ const CLOCK_IN_FALLBACK_WINDOW_MIN = 300;
 function authorized(req: Request): boolean {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;
-  const auth = req.headers.get("authorization") ?? "";
-  if (auth === `Bearer ${secret}`) return true;
-  const url = new URL(req.url);
-  return url.searchParams.get("secret") === secret;
+  return (req.headers.get("authorization") ?? "") === `Bearer ${secret}`;
 }
 
 /**

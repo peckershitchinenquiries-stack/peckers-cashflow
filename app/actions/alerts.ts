@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import {
   addDays,
   dayWorkedHours,
@@ -44,9 +44,13 @@ import type { AlertType, AlertSeverity, SystemAlert } from "@/lib/types";
 import { hasRole, resolveActiveStoreId } from "@/lib/types";
 import { ALERTS_MAX_ROWS, ALERTS_PAGE_SIZE, type AlertsPage } from "@/lib/alerts-paging";
 
+// Every caller is the admin or manager Alerts screen; crew have no alerts UI.
 async function requireAllowed() {
   const user = await getSessionUser();
   if (!user || !user.allowed) throw new Error("Not authorised");
+  if (user.allowed.role !== "admin" && user.allowed.role !== "manager") {
+    throw new Error("Not authorised");
+  }
   return user;
 }
 
@@ -1202,6 +1206,10 @@ async function sweepForgottenClockOuts() {
 // =============================================================
 export async function scanForAlertsBackground() {
   try {
+    // Exported from a "use server" file, so it is reachable as an endpoint.
+    // Every legitimate caller runs inside a signed-in clock, cash or payout action.
+    const caller = await getSessionUser();
+    if (!caller?.allowed) return { ok: false as const };
     if (!isProvisioningConfigured()) return { ok: false as const };
     const admin = createAdminClient();
     await sweepForgottenClockOuts();

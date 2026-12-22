@@ -36,7 +36,35 @@ export type ReportedFix = {
    * did not say — which is refused, not trusted.
    */
   ageMs: number | null;
+  /**
+   * True when the phone's OS says the position came from a fake-location app.
+   * Only the Peckers app can ask (lib/native-location.ts); a browser sends null.
+   */
+  simulated?: boolean | null;
 };
+
+export const SIMULATED_LOCATION_MESSAGE =
+  "Your phone is reporting a fake location. Turn off any fake-location or GPS-changer app (and \"Mock location app\" in Developer options), then try again.";
+
+/** Refuse a fix the phone itself flagged as simulated, and log the attempt. */
+async function assertRealLocation(
+  supabase: SupabaseClient,
+  fix: ReportedFix,
+  logCtx?: GeofenceLogContext,
+): Promise<void> {
+  if (fix.simulated !== true) return;
+  await logGeofenceFailure(supabase, logCtx, {
+    lat: fix.lat,
+    lng: fix.lng,
+    accuracy: fix.accuracy,
+    nearestStoreId: null,
+    nearestStoreName: null,
+    distance: 0,
+    radius: 0,
+    message: SIMULATED_LOCATION_MESSAGE,
+  });
+  throw new Error(SIMULATED_LOCATION_MESSAGE);
+}
 
 /**
  * Refuse a position that is too old to prove where someone is standing NOW.
@@ -172,6 +200,7 @@ export async function verifyGeofenceForClockOut(
   logCtx?: GeofenceLogContext,
 ): Promise<{ distance: number; atStore: DetectedStore | null }> {
   assertFreshFix(fix.ageMs);
+  await assertRealLocation(supabase, fix, logCtx);
   if (storeId) {
     const check = await checkGeofenceAtStore(supabase, storeId, fix.lat, fix.lng, fix.accuracy);
     if (check?.inRange) return { distance: check.distance, atStore: null };
@@ -202,6 +231,7 @@ export async function detectStoreForLocation(
   logCtx?: GeofenceLogContext,
 ): Promise<DetectedStore> {
   assertFreshFix(fix.ageMs);
+  await assertRealLocation(supabase, fix, logCtx);
   const { lat, lng, accuracy } = fix;
   const { data: stores } = await supabase
     .from("stores")

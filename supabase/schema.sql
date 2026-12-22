@@ -685,14 +685,15 @@ create policy "clock_events_select" on public.clock_events
   for select to authenticated
   using (public.is_staff() or employee_id = public.current_employee_id());
 
+-- Crew clock writes go through the server's service-role client (migration 081).
 create policy "clock_events_insert" on public.clock_events
   for insert to authenticated
-  with check (public.is_staff() or employee_id = public.current_employee_id());
+  with check (public.is_staff());
 
 create policy "clock_events_update" on public.clock_events
   for update to authenticated
-  using (public.is_staff() or employee_id = public.current_employee_id())
-  with check (public.is_staff() or employee_id = public.current_employee_id());
+  using (public.is_staff())
+  with check (public.is_staff());
 
 create policy "clock_events_delete" on public.clock_events
   for delete to authenticated
@@ -718,14 +719,12 @@ create policy "alerts_modify" on public.alerts
   using (public.is_staff())
   with check (public.is_staff());
 
--- ----- audit_log: staff read; any allowed user can write (e.g. clock events) -----
+-- ----- audit_log: staff read; written server-side only (service role) -----
 create policy "audit_log_select" on public.audit_log
   for select to authenticated
   using (public.is_staff());
 
-create policy "audit_log_insert" on public.audit_log
-  for insert to authenticated
-  with check (public.is_allowed(auth.jwt() ->> 'email'));
+-- audit_log has no insert policy: it is written server-side only (migration 083).
 
 grant select on public.employee_weekly_summary to authenticated;
 

@@ -9,6 +9,7 @@
 // component. Pure helpers live in lib/credentials.ts.
 // =============================================================
 
+import { randomInt } from "crypto";
 import { createServerSupabase } from "./supabase-server";
 import { usernameStemFromName } from "./credentials";
 
@@ -19,7 +20,8 @@ const PASSWORD_ALPHABET = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456
 export function generatePassword(len = 10): string {
   let out = "";
   for (let i = 0; i < len; i++) {
-    out += PASSWORD_ALPHABET[Math.floor(Math.random() * PASSWORD_ALPHABET.length)];
+    // Math.random is predictable; a temp password must not be.
+    out += PASSWORD_ALPHABET[randomInt(PASSWORD_ALPHABET.length)];
   }
   return out;
 }

@@ -9,8 +9,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
-import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
-import { writeAudit } from "@/app/actions/audit";
+import {
+  createAdminClient,
+  crewClockWriter,
+  isProvisioningConfigured,
+} from "@/lib/supabase-admin";
+import { writeAudit } from "@/lib/audit";
 import { scanForAlertsBackground } from "@/app/actions/alerts";
 import {
   londonHHMM,
@@ -383,6 +387,8 @@ export type ClockInFix = {
   accuracy?: number | null;
   /** Age of the fix in ms — see ReportedFix. Stale positions are refused. */
   fix_age_ms: number | null;
+  /** The phone's own fake-location verdict — see ReportedFix.simulated. */
+  location_simulated?: boolean | null;
 };
 
 export type ClockInOutcome = {
@@ -412,6 +418,7 @@ export async function performClockIn(ctx: ClockInFix): Promise<ClockInOutcome> {
       lng: ctx.longitude,
       accuracy: ctx.accuracy,
       ageMs: ctx.fix_age_ms,
+      simulated: ctx.location_simulated,
     },
     { actorEmail: user.email, employeeId: employee.id, action: "clock_in" },
   );
@@ -472,11 +479,14 @@ export async function performClockIn(ctx: ClockInFix): Promise<ClockInOutcome> {
     shift,
   });
 
+  // Every check above passed, so the writes go through the server's client.
+  const writer = crewClockWriter(supabase);
+
   // One header row per day, unchanged (clock_events_unique). It carries the
   // day's store and rota link; the shift itself goes in clock_sessions.
   let clockEventId = existing?.id as string | undefined;
   if (existing) {
-    const { error } = await supabase
+    const { error } = await writer
       .from("clock_events")
       // The day's store is deliberately NOT written here: recomputeDayHeader
       // derives it from the shifts below, so clocking in at another store moves
@@ -485,7 +495,7 @@ export async function performClockIn(ctx: ClockInFix): Promise<ClockInOutcome> {
       .eq("id", existing.id);
     if (error) throw new Error(error.message);
   } else {
-    const { data: created, error } = await supabase
+    const { data: created, error } = await writer
       .from("clock_events")
       .insert({
         employee_id: employee.id,
@@ -506,7 +516,7 @@ export async function performClockIn(ctx: ClockInFix): Promise<ClockInOutcome> {
   // A pre-029 day may have a clock-in on the header but no session to sit
   // beside. Adopt it so the day's shifts are complete before adding this one.
   if (existing?.clock_in_at) {
-    await adoptHeaderIntoSession(supabase, {
+    await adoptHeaderIntoSession(writer, {
       ...existing,
       id: existing.id,
       employee_id: employee.id,
@@ -515,7 +525,7 @@ export async function performClockIn(ctx: ClockInFix): Promise<ClockInOutcome> {
     });
   }
 
-  await addSession(supabase, {
+  await addSession(writer, {
     clockEventId,
     employeeId: employee.id,
     storeId: workedStoreId,
@@ -525,7 +535,7 @@ export async function performClockIn(ctx: ClockInFix): Promise<ClockInOutcome> {
     lng: ctx.longitude,
   });
 
-  await recomputeDayHeader(supabase, clockEventId);
+  await recomputeDayHeader(writer, clockEventId);
 
   // Signing off 4h and then working another 4h must not leave the day reading
   // as fully approved. The new shift is unapproved, so recomputeDayHeader has

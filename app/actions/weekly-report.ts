@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
 import { resolveActiveStoreId } from "@/lib/types";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
 import { mergeSettings } from "@/lib/settings";
 import { addDays, parseISODate, toISODate } from "@/lib/utils";

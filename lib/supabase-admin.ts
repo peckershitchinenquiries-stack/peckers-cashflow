@@ -1,4 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
  * Service-role Supabase client. Bypasses RLS and can use the Auth Admin API
@@ -29,6 +29,13 @@ export function isProvisioningConfigured(): boolean {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY,
   );
+}
+
+// Crew clock rows are written here, after the server has checked identity,
+// location and start time: migration 081 removes crew write access to them, so
+// a direct PostgREST call can no longer skip those checks.
+export function crewClockWriter(fallback: SupabaseClient): SupabaseClient {
+  return isProvisioningConfigured() ? createAdminClient() : fallback;
 }
 
 /**

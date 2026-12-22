@@ -2,8 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
-import { writeAudit } from "./audit";
-import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
+import { writeAudit } from "@/lib/audit";
+import {
+  createAdminClient,
+  crewClockWriter,
+  isProvisioningConfigured,
+} from "@/lib/supabase-admin";
 import {
   formatDDMMYYYY,
   londonHHMM,
@@ -20,6 +24,7 @@ import {
 } from "@/lib/auto-clock-out";
 import { resolveActiveStoreId, type ActionResult } from "@/lib/types";
 import {
+  boundedSelfDeliveryCount,
   normaliseDeliveryInput,
   type DeliveryInput,
 } from "@/lib/clock-sessions";
@@ -190,6 +195,8 @@ type ClockInInput = {
   accuracy?: number | null;
   /** Age of the fix in ms — see ReportedFix. Stale positions are refused. */
   fix_age_ms: number | null;
+  /** The phone's own fake-location verdict — see ReportedFix.simulated. */
+  location_simulated?: boolean | null;
 };
 
 export async function coverDriverClockIn(input: ClockInInput): Promise<ActionResult> {
@@ -207,6 +214,7 @@ async function performClockIn(input: ClockInInput) {
     lng: input.longitude,
     accuracy: input.accuracy,
     ageMs: input.fix_age_ms,
+    simulated: input.location_simulated,
   });
 
   const today = todayISO();
@@ -237,14 +245,15 @@ async function performClockIn(input: ClockInInput) {
     clock_in_lng: input.longitude,
   };
 
+  const writer = crewClockWriter(supabase);
   if (existing) {
-    const { error } = await supabase
+    const { error } = await writer
       .from("cover_driver_clock_events")
       .update(payload)
       .eq("id", existing.id);
     if (error) throw new Error(error.message);
   } else {
-    const { error } = await supabase.from("cover_driver_clock_events").insert(payload);
+    const { error } = await writer.from("cover_driver_clock_events").insert(payload);
     if (error) throw new Error(error.message);
   }
 
@@ -293,6 +302,7 @@ async function performClockOut(input: ClockOutInput) {
     lng: input.longitude,
     accuracy: input.accuracy,
     ageMs: input.fix_age_ms,
+    simulated: input.location_simulated,
   });
 
   const shortMissing =
@@ -305,8 +315,10 @@ async function performClockOut(input: ClockOutInput) {
     );
   }
 
-  const extraShort = Math.max(0, Number(input.extra_short_deliveries) || 0);
-  const extraLong = Math.max(0, Number(input.extra_long_deliveries) || 0);
+  const short = boundedSelfDeliveryCount(input.short_deliveries_count, "Short deliveries");
+  const long = boundedSelfDeliveryCount(input.long_deliveries_count, "Long deliveries");
+  const extraShort = boundedSelfDeliveryCount(input.extra_short_deliveries, "Extra short deliveries");
+  const extraLong = boundedSelfDeliveryCount(input.extra_long_deliveries, "Extra long deliveries");
   if (extraShort > 0 && !input.extra_short_reason?.trim()) {
     throw new Error("Please give a reason for the extra short deliveries.");
   }
@@ -326,15 +338,15 @@ async function performClockOut(input: ClockOutInput) {
     clock_out_at: outDate.toISOString(),
     clock_out_lat: input.latitude,
     clock_out_lng: input.longitude,
-    short_deliveries_count: Math.max(0, Number(input.short_deliveries_count) || 0),
-    long_deliveries_count: Math.max(0, Number(input.long_deliveries_count) || 0),
+    short_deliveries_count: short,
+    long_deliveries_count: long,
     extra_short_deliveries: extraShort,
     extra_long_deliveries: extraLong,
     extra_short_reason: extraShort > 0 ? input.extra_short_reason!.trim() : null,
     extra_long_reason: extraLong > 0 ? input.extra_long_reason!.trim() : null,
   };
 
-  const { error } = await supabase
+  const { error } = await crewClockWriter(supabase)
     .from("cover_driver_clock_events")
     .update(payload)
     .eq("id", existing.id);
@@ -366,8 +378,10 @@ export async function updateCoverDriverDeliveries(
   return asResult(async () => {
     const { driver, supabase } = await requireCoverDriver();
 
-    const extraShort = Math.max(0, Number(input.extra_short_deliveries) || 0);
-    const extraLong = Math.max(0, Number(input.extra_long_deliveries) || 0);
+    const short = boundedSelfDeliveryCount(input.short_count, "Short deliveries");
+    const long = boundedSelfDeliveryCount(input.long_count, "Long deliveries");
+    const extraShort = boundedSelfDeliveryCount(input.extra_short_deliveries, "Extra short deliveries");
+    const extraLong = boundedSelfDeliveryCount(input.extra_long_deliveries, "Extra long deliveries");
     if (extraShort > 0 && !input.extra_short_reason?.trim()) {
       throw new Error("Please give a reason for the extra short deliveries.");
     }
@@ -384,11 +398,11 @@ export async function updateCoverDriverDeliveries(
       .maybeSingle();
     if (!existing) throw new Error("No clock event for today.");
 
-    const { error } = await supabase
+    const { error } = await crewClockWriter(supabase)
       .from("cover_driver_clock_events")
       .update({
-        short_deliveries_count: Math.max(0, Number(input.short_count) || 0),
-        long_deliveries_count: Math.max(0, Number(input.long_count) || 0),
+        short_deliveries_count: short,
+        long_deliveries_count: long,
         extra_short_deliveries: extraShort,
         extra_long_deliveries: extraLong,
         extra_short_reason: extraShort > 0 ? input.extra_short_reason!.trim() : null,

@@ -17,18 +17,32 @@ export function EmployeeSelfProfile({ employee }: { employee: Employee }) {
   const [bankName, setBankName] = React.useState(employee.bank_name ?? "");
   const [acctNo, setAcctNo] = React.useState(employee.account_number ?? "");
   const [sortCode, setSortCode] = React.useState(employee.sort_code ?? "");
+  const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+
+  const same = (a: string, b: string | null | undefined) => a.trim() === (b ?? "").trim();
+  const bankChanged =
+    !same(acctName, employee.bank_account_name) ||
+    !same(bankName, employee.bank_name) ||
+    !same(acctNo, employee.account_number) ||
+    !same(sortCode, employee.sort_code);
 
   async function save() {
     setBusy(true);
     try {
-      await updateOwnProfile({
+      const res = await updateOwnProfile({
         phone: phone || null,
         bank_account_name: acctName || null,
         bank_name: bankName || null,
         account_number: acctNo || null,
         sort_code: sortCode || null,
+        current_password: bankChanged ? password : null,
       });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setPassword("");
       toast.success("Profile updated");
       router.refresh();
     } catch (err) {
@@ -68,6 +82,18 @@ export function EmployeeSelfProfile({ employee }: { employee: Employee }) {
           value={sortCode}
           onChange={(e) => setSortCode(e.target.value)}
         />
+        {bankChanged && (
+          <div className="sm:col-span-2">
+            <Input
+              label="Your password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Needed to change bank details"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+        )}
       </div>
       <div className="mt-4 flex justify-end">
         <Button onClick={save} loading={busy}>

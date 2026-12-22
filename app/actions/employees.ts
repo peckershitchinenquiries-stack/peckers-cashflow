@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
 import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admin";
 import { normalizeContactEmail, validateContactEmail } from "@/lib/credentials";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import {
   addDays,
   dayWorkedHours,

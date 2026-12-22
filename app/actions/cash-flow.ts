@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerSupabase, getSessionUser } from "@/lib/supabase-server";
 import { resolveActiveStoreId } from "@/lib/types";
-import { writeAudit } from "./audit";
+import { writeAudit } from "@/lib/audit";
 import { scanForAlertsBackground } from "./alerts";
 import { buildStoreCashView } from "@/lib/cash-flow-data";
 import type { StoreCashView } from "@/components/cash-flow/CashFlowDashboard";

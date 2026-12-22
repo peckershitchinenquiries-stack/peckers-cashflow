@@ -168,6 +168,7 @@ export function CoverDriverClockApp({
         longitude: fix.lng,
         accuracy: fix.accuracy,
         fix_age_ms: fix.ageMs,
+        location_simulated: fix.simulated,
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -207,6 +208,7 @@ export function CoverDriverClockApp({
         longitude: fix.lng,
         accuracy: fix.accuracy,
         fix_age_ms: fix.ageMs,
+        location_simulated: fix.simulated,
         short_deliveries_count: Number(shortDeliveries) || 0,
         long_deliveries_count: Number(longDeliveries) || 0,
         extra_short_deliveries: Number(extraShort) || 0,
