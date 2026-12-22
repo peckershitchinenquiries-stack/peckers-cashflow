@@ -1,5 +1,4 @@
-import { createServerClient } from "@supabase/ssr";
-import { cookies } from "next/headers";
+import { createClient } from "@supabase/supabase-js";
 
 /**
  * How long a VM read stays warm in Next's data cache.
@@ -29,28 +28,23 @@ const cachedFetch: typeof fetch = (input, init) =>
   );
 
 /**
- * `cached: false` for the read side of a read-then-write, where a stale miss
- * would make the write pointless — the insights route's own cache table.
+ * Service role, server-only: nobody holds a session in the VM project, so the
+ * anon key reads nothing once RLS is on. Every caller is admin-guarded.
+ * `cached: false` for the read side of a read-then-write (the insights cache).
  */
 export function getVMSupabaseServer({ cached = true }: { cached?: boolean } = {}) {
   const url = process.env.NEXT_PUBLIC_VM_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_VM_SUPABASE_ANON_KEY;
+  const key = process.env.VM_SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !key) {
     throw new Error(
       "Missing VM Analytics Supabase config. " +
-      "Add NEXT_PUBLIC_VM_SUPABASE_URL and NEXT_PUBLIC_VM_SUPABASE_ANON_KEY to .env.local"
+      "Set NEXT_PUBLIC_VM_SUPABASE_URL and VM_SUPABASE_SERVICE_ROLE_KEY in the server environment"
     );
   }
 
-  const cookieStore = cookies();
-  return createServerClient(url, key, {
-    cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll() {},
-    },
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
     global: cached ? { fetch: cachedFetch } : undefined,
   });
 }
