@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { buildLoginEmail } from "@/lib/credentials";
 import { PORTAL_HOME, type Portal } from "@/lib/types";
 import { peckersAppPlatform } from "@/lib/is-native-app";
+import { checkSignIn, reportSignIn } from "@/app/actions/sign-in";
 
 const PORTAL_LABEL: Record<Portal, string> = {
   admin: "Admin",
@@ -41,11 +42,20 @@ export function LoginForm({ portal }: { portal: Portal }) {
 
     setLoading(true);
     try {
+      const gate = await checkSignIn(email).catch(() => ({ ok: true }) as const);
+      if (!gate.ok) {
+        setError(gate.error);
+        setLoading(false);
+        return;
+      }
+
       const { data, error: signErr } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
       if (signErr) {
+        // Only a wrong password counts towards the lockout, not an outage.
+        if (signErr.status === 400) void reportSignIn(email, false).catch(() => undefined);
         setError(
           usernameMode
             ? "Incorrect username or password"
@@ -81,6 +91,8 @@ export function LoginForm({ portal }: { portal: Portal }) {
         setLoading(false);
         return;
       }
+
+      void reportSignIn(email, true).catch(() => undefined);
 
       if (peckersAppPlatform()) {
         // Read by middleware so the app reopens on THIS portal's login once the

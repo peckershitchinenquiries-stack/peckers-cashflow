@@ -567,6 +567,11 @@ export async function resetAccountPassword(input: {
   });
   if (updErr) throw new Error(updErr.message);
 
+  // A reset usually means a lost phone or a leaver: the old password's
+  // sessions must not outlive it. Best-effort, the new password stands either way.
+  const { error: revokeErr } = await admin.rpc("revoke_user_sessions", { p_user_id: authUser.id });
+  if (revokeErr) console.error("[accounts] session revoke after reset failed:", revokeErr.message);
+
   await supabase
     .from("allowed_users")
     // The password is returned once for display and never stored: managers can

@@ -86,7 +86,7 @@ export default async function SettingsPage() {
             </dd>
           </dl>
 
-          <form action={signOutAction} className="mt-6">
+          <form action={signOutAction} className="mt-6 flex flex-col sm:flex-row gap-3">
             <input type="hidden" name="portal" value="admin" />
             <Button
               type="submit"
@@ -95,6 +95,15 @@ export default async function SettingsPage() {
               className="w-full sm:w-auto"
             >
               Sign Out
+            </Button>
+            <Button
+              type="submit"
+              name="scope"
+              value="global"
+              variant="outline"
+              className="w-full sm:w-auto"
+            >
+              Sign out of all devices
             </Button>
           </form>
         </Card>

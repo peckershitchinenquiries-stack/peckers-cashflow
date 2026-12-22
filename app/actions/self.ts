@@ -6,6 +6,7 @@ import { createAdminClient, isProvisioningConfigured } from "@/lib/supabase-admi
 import { findEmployeeForUser } from "@/lib/employee-lookup";
 import { normalizeContactEmail, validateContactEmail } from "@/lib/credentials";
 import { verifyOwnPassword } from "@/lib/verify-password";
+import { checkThrottle, recordAttempt, requestIp } from "@/lib/login-throttle";
 import { writeAudit } from "@/lib/audit";
 
 async function currentEmployee() {
@@ -60,7 +61,12 @@ export async function updateOwnProfile(input: {
   if (!input.current_password) {
     return { ok: false, error: "Enter your password to change your bank details." };
   }
-  if (!(await verifyOwnPassword(user.email, input.current_password))) {
+  const ip = requestIp();
+  const gate = await checkThrottle("bank_password", user.email, ip);
+  if (!gate.allowed) return { ok: false, error: gate.message };
+  const passwordOk = await verifyOwnPassword(user.email, input.current_password);
+  await recordAttempt("bank_password", user.email, ip, passwordOk);
+  if (!passwordOk) {
     await writeAudit({
       action: "bank_details_password_failed",
       entity: "employee",

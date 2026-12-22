@@ -13,5 +13,5 @@
 -- crew/manager actions keep working, but their audit rows stop being written
 -- until the deploy lands (writes are best-effort and never block an action).
 -- Idempotent.
-
+git 
 drop policy if exists "audit_log_insert" on public.audit_log;

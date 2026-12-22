@@ -45,7 +45,7 @@ export default async function ManagerSettingsPage() {
               <Badge variant="neutral">{store?.name ?? "—"}</Badge>
             </dd>
           </dl>
-          <form action={signOutAction} className="mt-6">
+          <form action={signOutAction} className="mt-6 flex flex-col sm:flex-row gap-3">
             <input type="hidden" name="portal" value="manager" />
             <NativeSignOutToken portal="manager" />
             <Button
@@ -55,6 +55,15 @@ export default async function ManagerSettingsPage() {
               className="w-full sm:w-auto"
             >
               Sign Out
+            </Button>
+            <Button
+              type="submit"
+              name="scope"
+              value="global"
+              variant="outline"
+              className="w-full sm:w-auto"
+            >
+              Sign out of all devices
             </Button>
           </form>
         </Card>

@@ -22,7 +22,10 @@ export async function signOutAction(formData?: FormData) {
     }
   }
 
+  // "Sign out of all devices" ends every session this person has, e.g. a lost
+  // phone. Devices already open lose access when their current token expires.
+  const everywhere = formData?.get("scope") === "global";
   const supabase = createServerSupabase();
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope: everywhere ? "global" : "local" });
   redirect(PORTAL_LOGIN[portal] ?? "/login");
 }
