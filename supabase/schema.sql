@@ -176,6 +176,13 @@ as $$
   );
 $$;
 
+-- Not callable signed out (migration 090). authenticated MUST keep both: nearly
+-- every policy below runs them with the caller's own privileges.
+revoke execute on function public.is_allowed(text) from public, anon;
+revoke execute on function public.is_admin(text)   from public, anon;
+grant  execute on function public.is_allowed(text) to authenticated, service_role;
+grant  execute on function public.is_admin(text)   to authenticated, service_role;
+
 -- =============================================================
 -- ACCOUNT-LINK COLUMNS + ROLE HELPERS
 -- Declared here (before RLS) because the policies below depend on them.
@@ -240,6 +247,9 @@ drop policy if exists "cash_entries_update"         on public.cash_entries;
 drop policy if exists "cash_entries_delete"         on public.cash_entries;
 drop policy if exists "employees_select"            on public.employees;
 drop policy if exists "employees_modify"            on public.employees;
+drop policy if exists "employees_write"             on public.employees;
+drop policy if exists "employees_edit"              on public.employees;
+drop policy if exists "employees_delete"            on public.employees;
 drop policy if exists "employees_self_update"       on public.employees;
 drop policy if exists "employee_hours_select"       on public.employee_hours;
 drop policy if exists "employee_hours_modify"       on public.employee_hours;
@@ -247,7 +257,7 @@ drop policy if exists "employee_hours_modify"       on public.employee_hours;
 -- ----- allowed_users -----
 -- Staff (admin/manager) may read the whitelist; everyone else may read ONLY
 -- their own row. This prevents an 'employee' login from enumerating other
--- users' usernames / temp_password / emails.
+-- users' usernames / emails.
 create policy "allowed_users_select" on public.allowed_users
   for select to authenticated
   using (
@@ -298,11 +308,20 @@ create policy "employees_select" on public.employees
     or auth_user_id = auth.uid()
   );
 
--- Staff can do anything.
-create policy "employees_modify" on public.employees
-  for all to authenticated
+-- Staff add and edit; only an admin deletes (migration 087). Never one FOR ALL
+-- policy here: it would cover DELETE too, and policies are ORed.
+create policy "employees_write" on public.employees
+  for insert to authenticated
+  with check (public.is_staff());
+
+create policy "employees_edit" on public.employees
+  for update to authenticated
   using (public.is_staff())
   with check (public.is_staff());
+
+create policy "employees_delete" on public.employees
+  for delete to authenticated
+  using (public.is_admin(auth.jwt() ->> 'email'));
 
 -- An employee may update their own profile row (server action limits columns).
 create policy "employees_self_update" on public.employees
@@ -373,13 +392,11 @@ alter table public.allowed_users
 
 -- Login-account columns. Every allowed_users row IS a login account.
 --  - username: shown to admin to share; managers/employees log in with it.
---  - temp_password: the generated password, kept so admins can re-share it
---    (internal tool; rotate via the Reset action). Flagged in the handover.
+--    Generated passwords are shown once and never stored (migrations 072, 092).
 --  - must_change_password: reserved for a future force-change-on-first-login flow.
 --  - employee_id: links an 'employee' login account to its HR profile row.
 alter table public.allowed_users
   add column if not exists username             text,
-  add column if not exists temp_password        text,
   add column if not exists must_change_password boolean not null default true,
   add column if not exists employee_id          uuid references public.employees(id) on delete cascade;
 
@@ -833,14 +850,9 @@ create policy "app_settings_modify" on public.app_settings
 -- =============================================================
 -- FORCED PASSWORD CHANGE — backfill
 -- must_change_password defaults to true, but existing live accounts have been
--- in use without enforcement. Only force accounts still sitting on an
--- admin-shared temp password; anyone with a null temp_password (real-email
--- admins, or users who already changed) is left untouched.
+-- in use without enforcement, so they were cleared by a one-time backfill. It
+-- must not be re-run: it relied on the temp_password column, now dropped (092).
 -- =============================================================
--- One-time backfill, already applied. Disabled: temp_password is no longer
--- stored (migration 072), so re-running it would clear the forced change for
--- every account still on its first password.
--- update public.allowed_users set must_change_password = false where temp_password is null;
 
 -- =============================================================
 -- =============================================================
@@ -1053,9 +1065,13 @@ alter table public.cash_payout_lines   enable row level security;
 
 drop policy if exists "daily_cash_entries_select" on public.daily_cash_entries;
 drop policy if exists "daily_cash_entries_modify" on public.daily_cash_entries;
+drop policy if exists "daily_cash_entries_write"  on public.daily_cash_entries;
+drop policy if exists "daily_cash_entries_edit"   on public.daily_cash_entries;
 drop policy if exists "daily_cash_entries_delete" on public.daily_cash_entries;
 drop policy if exists "cash_payouts_select"       on public.cash_payouts;
 drop policy if exists "cash_payouts_modify"       on public.cash_payouts;
+drop policy if exists "cash_payouts_write"        on public.cash_payouts;
+drop policy if exists "cash_payouts_edit"         on public.cash_payouts;
 drop policy if exists "cash_payouts_delete"       on public.cash_payouts;
 drop policy if exists "cash_payout_lines_select"  on public.cash_payout_lines;
 drop policy if exists "cash_payout_lines_modify"  on public.cash_payout_lines;
@@ -1067,8 +1083,12 @@ create policy "daily_cash_entries_select" on public.daily_cash_entries
 
 -- Insert/update allowed for staff scoped to their store; locked weeks are still
 -- editable here (the lock is enforced on payouts, not daily entries).
-create policy "daily_cash_entries_modify" on public.daily_cash_entries
-  for all to authenticated
+create policy "daily_cash_entries_write" on public.daily_cash_entries
+  for insert to authenticated
+  with check (public.can_access_store(store_id));
+
+create policy "daily_cash_entries_edit" on public.daily_cash_entries
+  for update to authenticated
   using (public.can_access_store(store_id))
   with check (public.can_access_store(store_id));
 
@@ -1082,8 +1102,12 @@ create policy "cash_payouts_select" on public.cash_payouts
   for select to authenticated
   using (public.can_access_store(store_id));
 
-create policy "cash_payouts_modify" on public.cash_payouts
-  for all to authenticated
+create policy "cash_payouts_write" on public.cash_payouts
+  for insert to authenticated
+  with check (public.can_access_store(store_id));
+
+create policy "cash_payouts_edit" on public.cash_payouts
+  for update to authenticated
   using (public.can_access_store(store_id))
   with check (public.can_access_store(store_id));
 
@@ -1245,7 +1269,7 @@ drop policy if exists "manager_clock_select" on public.manager_clock_events;
 drop policy if exists "manager_clock_insert" on public.manager_clock_events;
 drop policy if exists "manager_clock_update" on public.manager_clock_events;
 
--- Admin sees all; a manager sees/writes only their own row.
+-- Admin sees all; a manager sees only their own row.
 create policy "manager_clock_select" on public.manager_clock_events
   for select to authenticated
   using (
@@ -1253,16 +1277,10 @@ create policy "manager_clock_select" on public.manager_clock_events
     or manager_id = public.current_allowed_user_id()
   );
 
-create policy "manager_clock_insert" on public.manager_clock_events
-  for insert to authenticated
-  with check (manager_id = public.current_allowed_user_id());
-
-create policy "manager_clock_update" on public.manager_clock_events
-  for update to authenticated
-  using (manager_id = public.current_allowed_user_id())
-  with check (manager_id = public.current_allowed_user_id());
+-- No insert or update policy: written by the server only (migration 086).
 
 grant all on public.manager_clock_events to anon, authenticated, service_role;
+revoke insert, update on public.manager_clock_events from anon, authenticated;
 
 -- =============================================================
 -- TABLE: geofence_failures  (see migrations/014_geofence_failures.sql)
@@ -1298,14 +1316,10 @@ alter table public.geofence_failures enable row level security;
 drop policy if exists "geofence_failures_select" on public.geofence_failures;
 drop policy if exists "geofence_failures_insert" on public.geofence_failures;
 
--- Staff (admin/manager) can review; any allowed user can write their own
--- failed attempt (mirrors audit_log — the crew member logs their own record).
+-- Staff (admin/manager) can review; written by the server only (migration 086).
 create policy "geofence_failures_select" on public.geofence_failures
   for select to authenticated
   using (public.is_staff());
 
-create policy "geofence_failures_insert" on public.geofence_failures
-  for insert to authenticated
-  with check (public.is_allowed(auth.jwt() ->> 'email'));
-
 grant all on public.geofence_failures to anon, authenticated, service_role;
+revoke insert, update on public.geofence_failures from anon, authenticated;
