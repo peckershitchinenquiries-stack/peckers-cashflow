@@ -3,14 +3,15 @@ Seed YoY weekly data from Excel files into Supabase tables.
 
 Usage:
   cd C:/NextJs/peckers-cashflow
-  python scripts/seed_yoy_data.py
+  python scripts/seed_yoy_data.py            (dry run: reads the files, writes nothing)
+  python scripts/seed_yoy_data.py --apply    (writes to the PRODUCTION VM project)
 
 Requires .env.local with:
   NEXT_PUBLIC_VM_SUPABASE_URL=https://jrmvvlkcwjaqruoyevyg.supabase.co
   VM_SUPABSE_SERVICE_ROLE_KEY=eyJ...  (service role key)
 """
 
-import os, json
+import os, json, sys
 from pathlib import Path
 import openpyxl
 import requests
@@ -66,6 +67,10 @@ if __name__ == "__main__":
     if not VM_SERVICE_KEY:
         raise SystemExit("ERROR: VM_SUPABSE_SERVICE_ROLE_KEY not found in .env.local")
 
+    apply = "--apply" in sys.argv[1:]
+    if not apply:
+        print(f"DRY RUN: nothing will be written to {VM_SUPABASE_URL}. Re-run with --apply to write.")
+
     excel_dir = Path(__file__).parent.parent  # project root
 
     for table, filename in EXCEL_FILES.items():
@@ -74,8 +79,12 @@ if __name__ == "__main__":
             print(f"  WARNING: Not found: {path} - skipping {table}")
             continue
         rows = load_excel(path)
+        if not apply:
+            print(f"Would seed {table} - {len(rows)} rows from {filename}")
+            continue
         print(f"Seeding {table} - {len(rows)} rows from {filename}")
         upsert(table, rows)
         print(f"  Done")
 
-    print("\nAll tables seeded.")
+    if apply:
+        print("\nAll tables seeded.")

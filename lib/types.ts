@@ -55,7 +55,6 @@ export type AllowedUser = {
    *  {@link resolveActiveStoreId} rather than reading this directly. */
   active_store_id: string | null;
   username: string | null;
-  temp_password: string | null;
   must_change_password: boolean;
   employee_id: string | null;
   /** Links a 'cover_driver' login to its cover_drivers profile row. */

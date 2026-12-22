@@ -379,12 +379,12 @@ export async function completePasswordReset(input: {
       };
     }
 
-    // They own their password now: drop the admin-visible temp copy and release
-    // them from the forced-change screen the middleware would otherwise pin them
-    // to. Also burn any other live tokens for this account.
+    // They own their password now: release them from the forced-change screen the
+    // middleware would otherwise pin them to. Also burn any other live tokens for
+    // this account.
     await admin
       .from("allowed_users")
-      .update({ must_change_password: false, temp_password: null })
+      .update({ must_change_password: false })
       .eq("id", acct.id);
 
     await admin

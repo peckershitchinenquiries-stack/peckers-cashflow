@@ -244,7 +244,7 @@ export async function changeOwnPassword(input: {
   // By id, not ilike(email): `_`/`%` in an email would match other rows.
   const { error: flagErr } = await admin
     .from("allowed_users")
-    .update({ must_change_password: false, temp_password: null })
+    .update({ must_change_password: false })
     .eq("id", user.allowed.id);
   if (flagErr) console.error("[self] clearing must_change_password failed:", flagErr.message);
 

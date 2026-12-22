@@ -576,7 +576,7 @@ export async function resetAccountPassword(input: {
     .from("allowed_users")
     // The password is returned once for display and never stored: managers can
     // read every allowed_users row, so a stored copy was readable by all of them.
-    .update({ temp_password: null, must_change_password: true })
+    .update({ must_change_password: true })
     .eq("id", acct.id);
 
   await writeAudit({
