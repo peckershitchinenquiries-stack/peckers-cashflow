@@ -36,7 +36,7 @@ const range = (raw: Record<string, unknown>) => ({ store: parseStoreKey(raw.stor
 export const ANALYST_TOOLS: AnalystTool[] = [
   {
     name: "get_sales",
-    description: "Net sales, orders, AOV, delivery % vs in-store % and new vs returning customers for a day or date range (up to 92 days).",
+    description: "Net AND gross sales, orders, AOV, delivery % vs in-store % and new vs returning customers for any past day or date range (up to 92 days, from 2026-03-02). Use it for 'gross sales yesterday' or any past day; only today needs get_today_so_far.",
     input: "range",
     run: (raw) => getSales({ store: parseStoreKey(raw.store), from: str(raw, "from"), to: str(raw, "to") }),
   },

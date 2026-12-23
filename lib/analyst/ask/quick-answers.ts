@@ -49,7 +49,8 @@ export const QUICK_ANSWERS: QuickDef[] = [
     calls: (w) => [{ tool: "get_sales", input: { store: "all", from: yesterday(w), to: yesterday(w) } }],
     render: ([r], w) => {
       const d = data<SalesData>(r);
-      return `**Net sales ${day(yesterday(w))}: ${gbp(d.total.net_sales)}** across both stores.\n\n${salesTable(d)}`;
+      const gross = d.total.gross_sales == null ? "" : ` (${gbp(d.total.gross_sales)} gross)`;
+      return `**Net sales ${day(yesterday(w))}: ${gbp(d.total.net_sales)}**${gross} across both stores.\n\n${salesTable(d)}`;
     },
   },
   {

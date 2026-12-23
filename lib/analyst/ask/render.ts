@@ -68,10 +68,10 @@ export function failed(r: AnalystResult<unknown>): string | null {
 // ── Per-tool renderers ───────────────────────────────────────────────────────
 
 export function salesTable(d: SalesData): string {
-  const row = (label: string, f: SalesData["total"]) => [label, gbp(f.net_sales), num(f.orders), gbp(f.aov), pct(f.delivery_pct), pct(f.in_store_pct)];
+  const row = (label: string, f: SalesData["total"]) => [label, gbp(f.net_sales), gbp(f.gross_sales), num(f.orders), gbp(f.aov), pct(f.delivery_pct), pct(f.in_store_pct)];
   const rows = d.by_store.map((s) => row(s.store, s));
   if (d.by_store.length > 1) rows.push(row("**Both stores**", d.total));
-  return table(["Store", "Net sales", "Orders", "AOV", "Delivery % of sales", "In-store % of sales"], rows, ["l", "r", "r", "r", "r", "r"]);
+  return table(["Store", "Net sales", "Gross sales", "Orders", "AOV (net)", "Delivery % of net", "In-store % of net"], rows, ["l", "r", "r", "r", "r", "r", "r"]);
 }
 
 export function todayTable(d: TodaySoFarData): string {

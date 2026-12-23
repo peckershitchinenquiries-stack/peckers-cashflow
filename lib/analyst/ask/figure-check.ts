@@ -16,10 +16,14 @@ function strip(text: string): string {
 export function sourceNumbers(texts: string[]): number[] {
   const out: number[] = [];
   for (const t of texts) {
-    // Looser than NUMBER on purpose: JSON numbers sit right after a colon.
-    for (const m of t.replace(/(\d),(?=\d{3}(?!\d))/g, "$1").matchAll(/\d+(?:\.\d+)?(?:e-?\d+)?/gi)) {
-      const v = Number(m[0]);
-      if (Number.isFinite(v)) out.push(v);
+    // A comma is ambiguous: "1,234" in prose, but "2358.08,121" in a SQL result row
+    // is two values. Read both ways so neither reading loses a figure.
+    for (const s of [t, t.replace(/(\d),(?=\d{3}(?!\d))/g, "$1")]) {
+      // Looser than NUMBER on purpose: JSON numbers sit right after a colon.
+      for (const m of s.matchAll(/\d+(?:\.\d+)?(?:e-?\d+)?/gi)) {
+        const v = Number(m[0]);
+        if (Number.isFinite(v)) out.push(v);
+      }
     }
   }
   return out;

@@ -54,7 +54,7 @@ export type SalesFigures = {
 export type SalesData = {
   total: SalesFigures;
   by_store: Array<{ store: string } & SalesFigures>;
-  by_day?: Array<{ date: string; store: string; net_sales: number | null; orders: number | null }>;
+  by_day?: Array<{ date: string; store: string; net_sales: number | null; gross_sales: number | null; orders: number | null }>;
 };
 
 const v = (x: number | string | null | undefined): number => Number(x ?? 0) || 0;
@@ -82,7 +82,8 @@ function figuresOf(rows: KpiRow[]): SalesFigures {
   }
   return {
     net_sales: r2(net),
-    gross_sales: r2(gross),
+    // A day whose gross did not sync would otherwise count as £0 and understate the total.
+    gross_sales: rows.some((r) => r.gross_sales == null) ? null : r2(gross),
     orders,
     aov: orders > 0 ? r2(net / orders) : null,
     delivery_net_sales: r2(del),
@@ -142,6 +143,8 @@ export async function getSales(input: RangeInput): Promise<AnalystResult<SalesDa
       const have = new Set(rows.filter((r) => r.store === s.vmName).map((r) => r.business_date));
       const gaps = days.filter((d) => !have.has(d));
       if (gaps.length) missing.push(`${shortStore(s.vmName)}: no sales for ${gaps.join(", ")}.`);
+      const noGross = rows.filter((r) => r.store === s.vmName && r.gross_sales == null).map((r) => r.business_date);
+      if (noGross.length) missing.push(`${shortStore(s.vmName)}: no gross sales for ${noGross.join(", ")}, so gross is not totalled.`);
     }
     if (days.length > 1) {
       notes.push("New and returning customers are summed per day, so someone ordering on two days counts twice across a range.");
@@ -159,6 +162,7 @@ export async function getSales(input: RangeInput): Promise<AnalystResult<SalesDa
         date: r.business_date,
         store: shortStore(r.store),
         net_sales: r.net_sales == null ? null : r2(v(r.net_sales)),
+        gross_sales: r.gross_sales == null ? null : r2(v(r.gross_sales)),
         orders: r.orders,
       }));
     }

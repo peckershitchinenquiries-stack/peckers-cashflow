@@ -97,8 +97,8 @@ export async function cachedRun(
   input: Record<string, unknown>,
   opts: { fresh?: boolean } = {},
 ): Promise<{ result: AnalystResult<unknown>; cached: boolean }> {
-  // v3: channel split, labour and attendance issues return ready-made comparisons; older copies lack them.
-  const key = createHash("sha256").update(`v3|${name}|${stableJson(input)}`).digest("hex");
+  // v4: get_sales adds gross per day and nulls a gross total with a gap; older copies lack both.
+  const key = createHash("sha256").update(`v4|${name}|${stableJson(input)}`).digest("hex");
   const db = getAnalystDb();
   // The cache is an optimisation: any failure here falls through to a live run.
   if (!opts.fresh) {
