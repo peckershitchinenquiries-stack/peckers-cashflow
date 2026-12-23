@@ -11,7 +11,7 @@ import {
   WalletIcon,
 } from "@/components/ui/icons";
 import { loadStoreCashView } from "@/app/actions/cash-flow";
-import { formatDDMMYYYY, formatGBP, formatTimeOnly, weekLabel, parseISODate } from "@/lib/utils";
+import { formatDDMMYYYY, formatGBP, formatTimeOnly, weekLabel, parseISODate, storeShortLabel } from "@/lib/utils";
 import type { PrePaymentSummary } from "@/lib/types";
 import type { RunningBalanceRow } from "@/lib/cash-flow";
 
@@ -159,7 +159,8 @@ export function CashFlowDashboard({
                     : "bg-surface text-text-primary border-border hover:bg-surface-hover")
                 }
               >
-                {s.name}
+                <span className="md:hidden">{storeShortLabel(s.name)}</span>
+                <span className="max-md:hidden">{s.name}</span>
               </button>
             ))}
           </div>

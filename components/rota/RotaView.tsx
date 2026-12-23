@@ -20,6 +20,7 @@ import {
   formatHoursMinsWords,
   formatShiftRange,
   londonHHMM,
+  storeShortLabel,
   parseISODate,
   startOfISOWeek,
   toISODate,
@@ -243,6 +244,8 @@ export function RotaView({
   // The id outlives the open flag so the sheet keeps its content while sliding away.
   const [detailEmpId, setDetailEmpId] = React.useState<string | null>(null);
   const [detailOpen, setDetailOpen] = React.useState(false);
+  const [visitorSheetOpen, setVisitorSheetOpen] = React.useState(false);
+  const closeVisitorSheet = React.useCallback(() => setVisitorSheetOpen(false), []);
   const openDetail = React.useCallback((id: string) => {
     setDetailEmpId(id);
     setDetailOpen(true);
@@ -1558,7 +1561,8 @@ export function RotaView({
                     : "bg-surface text-text-primary border-border hover:bg-surface-hover")
                 }
               >
-                {store.name}
+                <span className="md:hidden">{storeShortLabel(store.name)}</span>
+                <span className="max-md:hidden">{store.name}</span>
               </button>
             ))}
             <Button
@@ -1695,20 +1699,17 @@ export function RotaView({
                   <option value="">+ Add from another store…</option>
                   {visitorOptions}
                 </select>
-                {/* Phones: a small pill; the invisible select over it opens the native picker. */}
-                <label className="md:hidden relative shrink-0 h-9 px-3 inline-flex items-center gap-1 rounded-xl border border-border bg-surface text-xs font-medium text-text-primary active:bg-surface-hover">
+                {/* Phones: our own sheet, not the native picker. Android indents
+                    grouped options but not their wrapped second line. */}
+                <button
+                  type="button"
+                  onClick={() => setVisitorSheetOpen(true)}
+                  aria-label="Add someone from another store"
+                  className="md:hidden shrink-0 h-9 px-3 inline-flex items-center gap-1 rounded-xl border border-border bg-surface text-xs font-medium text-text-primary active:bg-surface-hover"
+                >
                   <PlusIcon size={14} />
                   Visitor
-                  <select
-                    aria-label="Add someone from another store"
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                    value=""
-                    onChange={(e) => addVisitor(e.target.value)}
-                  >
-                    <option value="">Add from another store…</option>
-                    {visitorOptions}
-                  </select>
-                </label>
+                </button>
               </>
             )
           }
@@ -1901,6 +1902,65 @@ export function RotaView({
             )}
           </li>
         </ul>
+
+        <BottomSheet
+          open={visitorSheetOpen}
+          onClose={closeVisitorSheet}
+          title="Add from another store"
+        >
+          {(
+            [
+              [
+                "Managers",
+                eligibleManagerVisitors.map((m) => ({
+                  value: `m:${m.id}`,
+                  name: m.name || m.username || "Manager",
+                  storeId: m.store_id,
+                })),
+              ],
+              [
+                "Staff",
+                eligibleVisitors.map((e) => ({
+                  value: `e:${e.id}`,
+                  name: e.name,
+                  storeId: e.store_id,
+                })),
+              ],
+            ] as const
+          )
+            .filter(([, people]) => people.length > 0)
+            .map(([group, people]) => (
+              <div key={group} className="pb-2">
+                <p className="px-2 pt-1 pb-1.5 text-[10px] uppercase tracking-wider font-medium text-text-subtle">
+                  {group}
+                </p>
+                <ul className="flex flex-col">
+                  {people.map((p) => (
+                    <li key={p.value}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addVisitor(p.value);
+                          closeVisitorSheet();
+                        }}
+                        className="w-full min-h-12 px-2 py-2 flex items-center gap-3 rounded-xl text-left active:bg-surface-hover"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[15px] font-medium text-text-primary truncate">
+                            {p.name}
+                          </span>
+                          <span className="block text-xs text-text-muted truncate">
+                            {storeById.get(p.storeId ?? "")?.name ?? "Other store"}
+                          </span>
+                        </span>
+                        <PlusIcon size={16} className="shrink-0 text-gold" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+        </BottomSheet>
 
         {(() => {
           const emp = detailEmpId ? rotaEmployees.find((e) => e.id === detailEmpId) : undefined;

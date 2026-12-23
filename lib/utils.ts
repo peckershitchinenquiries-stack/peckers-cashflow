@@ -8,6 +8,11 @@ export function cn(...classes: Array<string | false | null | undefined>) {
   return classes.filter(Boolean).join(" ");
 }
 
+/** "Stevenage Peckers" → "Stevenage", for store buttons too narrow on a phone for the brand. */
+export function storeShortLabel(name: string): string {
+  return name.replace(/\bpeckers\b/i, "").replace(/\s+/g, " ").trim() || name;
+}
+
 // ---------------- currency ----------------
 // Formatters are built once at module load, not per call. Constructing an
 // Intl.NumberFormat is comparatively expensive and these run once per table

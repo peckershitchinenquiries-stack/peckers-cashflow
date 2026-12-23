@@ -1241,11 +1241,11 @@ export function DailyHoursApproval({
         )}
       >
         <div className="flex-1 min-w-[8rem] basis-full sm:basis-auto">
-          <p className="font-medium truncate max-sm:whitespace-normal max-sm:leading-7">
+          <p className="font-medium truncate max-sm:whitespace-normal max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-1">
             {s.name}
             {s.kind === "cover" && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                 title="Cover driver — paid cash only, with no NI or bank split."
               >
                 Cover
@@ -1253,7 +1253,7 @@ export function DailyHoursApproval({
             )}
             {s.kind === "manager" && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                 title="Manager — only the deliveries they covered are settled here. Their salary is unaffected."
               >
                 Manager
@@ -1261,7 +1261,7 @@ export function DailyHoursApproval({
             )}
             {s.auto_clocked_out && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title="No clock-out was recorded — the scheduled shift end was used. Check the hours before approving."
               >
                 Auto out
@@ -1269,7 +1269,7 @@ export function DailyHoursApproval({
             )}
             {s.manual_entry && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title={
                   (s.kind === "manager"
                     ? "Deliveries entered by hand for a day with no clock record"
@@ -1286,7 +1286,7 @@ export function DailyHoursApproval({
               <button
                 type="button"
                 onClick={() => toggleShifts(key)}
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-border bg-surface-hover text-text-subtle font-medium hover:text-text-primary hover:border-gold/40"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-border bg-surface-hover text-text-subtle font-medium hover:text-text-primary hover:border-gold/40"
                 title={`Worked in ${s.shifts.length} separate shifts — ${s.shifts.join(", ")}. Each is approved on its own.`}
               >
                 {s.shifts.length} shifts
@@ -1298,7 +1298,7 @@ export function DailyHoursApproval({
             )}
             {crossStore && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                 title={`Worked at ${dayStores.map((id) => storeName(id) ?? "another store").join(" and ")}. Each store pays its own shift from its own till, so this day is approved shift by shift.`}
               >
                 {dayStores.length} stores
@@ -1306,7 +1306,7 @@ export function DailyHoursApproval({
             )}
             {strayOuts.length > 0 && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title={`Clocked out at a store this day has no shift for. If they moved mid-shift and never clocked out and back in, the whole span is billed to ${strayOuts.map((o) => storeName(o.store_id ?? null) ?? "where it started").join(", ")} — split it with a manual clock entry before approving, or the other store pays nothing.`}
               >
                 Clocked out elsewhere
@@ -1314,7 +1314,7 @@ export function DailyHoursApproval({
             )}
             {missingDeliveries(s) && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title="This driver recorded no deliveries for the day. If that's wrong, correct it before approving — deliveries are paid per drop."
               >
                 No deliveries

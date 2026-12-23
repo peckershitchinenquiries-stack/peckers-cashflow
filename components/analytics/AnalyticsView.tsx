@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { cn } from "@/lib/utils";
+import { cn, storeShortLabel } from "@/lib/utils";
 import dynamic from "next/dynamic";
 
 // Only one tab is ever on screen, but a static import of both shipped both
@@ -96,7 +96,8 @@ export function AnalyticsView({
                     : "bg-surface text-text-primary border-border hover:bg-surface-hover",
                 )}
               >
-                {s.name}
+                <span className="md:hidden">{storeShortLabel(s.name)}</span>
+                <span className="max-md:hidden">{s.name}</span>
               </button>
             ))}
           </div>
