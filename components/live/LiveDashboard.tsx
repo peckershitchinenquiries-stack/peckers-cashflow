@@ -214,16 +214,26 @@ function rateOf(emp: LiveEmployee): number {
   return Number(emp.hourly_ni_rate ?? emp.hourly_rate ?? 0) || 0;
 }
 
-/** Attendance status for a manager from their clock row. */
-type ManagerStatus = "on_shift" | "clocked_out" | "not_in";
-function managerStatusOf(mc: ManagerClockEvent | null | undefined): ManagerStatus {
+/**
+ * Attendance status for a manager. The clock wins over the rota: a manager's
+ * clock-in does not convert a Day Off cell the way an employee's does, so one
+ * who comes in on a day off must still read as working.
+ */
+type ManagerStatus = "on_shift" | "clocked_out" | "day_off" | "on_leave" | "not_in";
+function managerStatusOf(
+  mc: ManagerClockEvent | null | undefined,
+  shift: ManagerShift | null | undefined,
+): ManagerStatus {
   if (mc?.clock_out_at) return "clocked_out";
   if (mc?.clock_in_at) return "on_shift";
+  if (shift?.is_day_off) return shift.is_on_leave ? "on_leave" : "day_off";
   return "not_in";
 }
 const MANAGER_STATUS: Record<ManagerStatus, { label: string; cls: string }> = {
   on_shift: { label: "On Shift", cls: "bg-success/15 text-success border-success/40" },
   clocked_out: { label: "Clocked Out", cls: "bg-surface-hover text-text-subtle border-border" },
+  day_off: STATUS_STYLES.day_off,
+  on_leave: STATUS_STYLES.on_leave,
   not_in: { label: "Not clocked in", cls: "bg-warning/15 text-warning border-warning/40" },
 };
 
@@ -1012,7 +1022,7 @@ export function LiveDashboard({
                     <div className="flex flex-col gap-2 max-md:gap-1">
                       {storeManagers.map((m) => {
                         const mc = managerClockByMgr.get(m.id);
-                        const status = managerStatusOf(mc);
+                        const status = managerStatusOf(mc, managerShiftByMgr.get(m.id));
                         const style = MANAGER_STATUS[status];
                         const mgrSessions = managerSessionsByMgr.get(m.id);
                         const worked = mc?.clock_in_at
