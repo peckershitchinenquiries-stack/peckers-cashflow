@@ -11,6 +11,7 @@ import { getSales } from "./sales";
 import { describeAnalystViews, runReadonlyQuery, ROW_CAP } from "./readonly-sql";
 import { getAttendance, getAttendanceIssues, getOnShiftNow, getPendingApprovals } from "./staff";
 import { getCategorySales, getMealDealSales, getNewLaunchesSales, getTopProducts } from "./products";
+import { getDailyMealDeals } from "./daily-meal-deals";
 import { getDaypartSales, getHourlySales, getWeekdaySales } from "./trading";
 import { getChannelByDay, getLoyalty, getStoreComparison, getWeeklyTrend, getYearOnYear } from "./vm-compare";
 import { getLiveWageBill, getNiMonthly, getPayOwed } from "./wages";
@@ -125,9 +126,15 @@ export const ANALYST_TOOLS: AnalystTool[] = [
   },
   {
     name: "get_meal_deals",
-    description: "Meal deals for one completed week: how many of each deal were sold and their net sales (totals.deals_sold answers 'how many meal deals'), baskets containing a deal with last week, and deal baskets by channel.",
+    description: "Meal deals for one completed week: how many of each deal were sold and their net sales (totals.deals_sold answers 'how many meal deals', lunchtime.deals_sold 'how many lunchtime deals'), baskets containing a deal with last week, and deal baskets by channel.",
     input: "week",
     run: (raw) => getMealDealSales(week(raw)),
+  },
+  {
+    name: "get_daily_meal_deals",
+    description: "Meal deals and LUNCHTIME deals for any past day or date range (up to 92 days, from 2026-03-02, not today): lunchtime and all-deal totals per store, each deal's count and net sales, and per day for up to 31 days. Use it for 'lunchtime deals yesterday', 'lunch deals on Friday' or 'which day sells most lunch deals'.",
+    input: "range",
+    run: (raw) => getDailyMealDeals(range(raw)),
   },
   {
     name: "get_hourly_sales",

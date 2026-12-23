@@ -4,22 +4,27 @@
 import "server-only";
 import type { AnalystOk, AnalystResult } from "@/lib/analyst/data/types";
 import type { SalesData } from "@/lib/analyst/data/sales";
+import type { DailyMealDealsData } from "@/lib/analyst/data/daily-meal-deals";
 import type { TodaySoFarData } from "@/lib/analyst/data/live";
 import type { WeekComparisonData } from "@/lib/analyst/data/comparisons";
 import type { LabourData } from "@/lib/analyst/data/labour";
 import type { PayoutData } from "@/lib/analyst/data/payouts";
 import type { AttendanceData, OnShiftData, PendingData } from "@/lib/analyst/data/staff";
-import { addDaysIso } from "@/lib/analyst/data/common";
+import { addDaysIso, changePct } from "@/lib/analyst/data/common";
 import { weekContext, type WeekContext } from "./prompts";
 import {
   attendanceCountsTable,
   attendanceListTable,
+  change,
   comparisonTable,
   day,
+  dayVsDayTable,
   failed,
   footer,
   gbp,
   labourTable,
+  lunchDealsByDayTable,
+  lunchDealsTable,
   num,
   onShiftMarkdown,
   payoutTable,
@@ -42,6 +47,18 @@ export type QuickDef = {
 const yesterday = (w: WeekContext) => addDaysIso(w.today, -1);
 const data = <T,>(r: AnalystOk<unknown>) => r.data as T;
 
+/** "Hitchin 22, Stevenage 34" from a subtotal's per-store counts. */
+const perStore = (d: DailyMealDealsData, by: DailyMealDealsData["lunchtime"]["by_store"]) =>
+  d.stores.map((s) => `${s.replace(/^Peckers\s+/i, "")} ${num(by[s]?.deals_sold ?? 0)}`).join(", ");
+
+function lunchHeadline(d: DailyMealDealsData, when: string): string {
+  if (d.lunchtime.deals_sold === 0) return `**No lunchtime deals sold ${when}.**`;
+  return `**${num(d.lunchtime.deals_sold)} lunchtime deals ${when}** (${gbp(d.lunchtime.net_sales)} net): ${perStore(d, d.lunchtime.by_store)}.`;
+}
+
+const allDealsLine = (d: DailyMealDealsData) =>
+  `All meal deals, lunchtime included: ${num(d.all_deals.deals_sold)} (${gbp(d.all_deals.net_sales)} net).`;
+
 export const QUICK_ANSWERS: QuickDef[] = [
   {
     id: "yesterday_sales",
@@ -51,6 +68,44 @@ export const QUICK_ANSWERS: QuickDef[] = [
       const d = data<SalesData>(r);
       const gross = d.total.gross_sales == null ? "" : ` (${gbp(d.total.gross_sales)} gross)`;
       return `**Net sales ${day(yesterday(w))}: ${gbp(d.total.net_sales)}**${gross} across both stores.\n\n${salesTable(d)}`;
+    },
+  },
+  {
+    id: "yesterday_vs_last_week",
+    label: "Yesterday vs same day last week",
+    calls: (w) => [
+      { tool: "get_sales", input: { store: "all", from: yesterday(w), to: yesterday(w) } },
+      { tool: "get_sales", input: { store: "all", from: addDaysIso(yesterday(w), -7), to: addDaysIso(yesterday(w), -7) } },
+    ],
+    render: ([r1, r2], w) => {
+      const a = data<SalesData>(r1), b = data<SalesData>(r2);
+      const y = yesterday(w), ly = addDaysIso(y, -7);
+      const diff = changePct(a.total.net_sales, b.total.net_sales);
+      const vs = diff == null ? `against ${gbp(b.total.net_sales)} on ${day(ly)}` : `${change(diff)} on ${day(ly)} (${gbp(b.total.net_sales)})`;
+      return `**Net sales ${day(y)}: ${gbp(a.total.net_sales)}**, ${vs}, both stores.\n\n${dayVsDayTable(a, b, y, ly)}`;
+    },
+  },
+  {
+    id: "lunch_deals_yesterday",
+    label: "Lunchtime deals yesterday",
+    calls: (w) => [{ tool: "get_daily_meal_deals", input: { store: "all", from: yesterday(w), to: yesterday(w) } }],
+    render: ([r], w) => {
+      const d = data<DailyMealDealsData>(r);
+      return [lunchHeadline(d, `on ${day(yesterday(w))}`), lunchDealsTable(d), allDealsLine(d)].join("\n\n");
+    },
+  },
+  {
+    id: "lunch_deals_last_week",
+    label: "Lunchtime deals last week",
+    calls: (w) => [{ tool: "get_daily_meal_deals", input: { store: "all", from: w.lastWorkWeek.start, to: w.lastWorkWeek.end } }],
+    render: ([r], w) => {
+      const d = data<DailyMealDealsData>(r);
+      return [
+        lunchHeadline(d, `in the week ${day(w.lastWorkWeek.start)}–${day(w.lastWorkWeek.end)}`),
+        lunchDealsTable(d),
+        lunchDealsByDayTable(d),
+        allDealsLine(d),
+      ].join("\n\n");
     },
   },
   {

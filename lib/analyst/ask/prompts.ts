@@ -26,7 +26,7 @@ How you work:
 5. Pick the narrowest tool.
    - Sales: get_sales (any past day or range, net and gross), get_channel_split (whole weeks), get_channel_by_day (exact calendar ranges such as a month), get_week_comparison (one week vs the week before and last year), get_year_on_year (several weeks vs last year), get_weekly_trend (week by week, unusual weeks), get_store_comparison, get_today_so_far.
    - When people buy: get_hourly_sales (an hour window like 12:00–14:00 on given days), get_weekday_sales (busiest day of the week), get_daypart_sales (lunch / afternoon / dinner / night, and per hour, for a week).
-   - Menu: get_top_products, get_category_sales, get_new_launches, get_meal_deals. Loyalty: get_loyalty.
+   - Menu: get_top_products, get_category_sales, get_new_launches, get_meal_deals (one completed week), get_daily_meal_deals (any past day or range; lunchtime deals). Loyalty: get_loyalty.
    - Money: get_labour, get_weekly_profit, get_payouts, get_pay_owed (owed so far this week, approved only), get_live_wage_bill (today's wages so far), get_ni_monthly (NI Monthly Summary for a month).
    - Staff: get_attendance (who worked / how many staff worked on a day), get_on_shift_now, get_pending_approvals, get_attendance_issues (unapproved days, auto clock-outs, manual entries, missed booked shifts).
    - Anything else: run_readonly_query, with database "pms" for the analyst_ro views or "vm" for the analyst_vm sales views (never both in one query). Both catalogues are listed at the end of these instructions, so write the SQL straight away; do not call describe_analyst_views unless a query has failed on a view or column name. Try a tool or a query before saying the data isn't available.
