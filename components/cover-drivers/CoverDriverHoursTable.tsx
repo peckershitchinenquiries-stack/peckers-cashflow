@@ -7,7 +7,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
-import { TrashIcon, ClockIcon, CheckIcon } from "@/components/ui/icons";
+import { TrashIcon, ClockIcon, CheckIcon, PlusIcon } from "@/components/ui/icons";
 import {
   approveCoverDriverDay,
   deleteCoverDriverHours,
@@ -131,6 +131,9 @@ export function CoverDriverHoursTable({
   const [approvingKey, setApprovingKey] = React.useState<string | null>(null);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [showAddMissed, setShowAddMissed] = React.useState(false);
+  // Phones open on what still needs doing, with the filters folded away.
+  const [mobilePendingOnly, setMobilePendingOnly] = React.useState(true);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false);
 
   const allRows = React.useMemo(() => buildRows(days, approvedRows), [days, approvedRows]);
 
@@ -140,6 +143,11 @@ export function CoverDriverHoursTable({
     if (to && r.work_date > to) return false;
     return true;
   });
+
+  const mobileRows = mobilePendingOnly ? filtered.filter((r) => !r.approved) : filtered;
+  const pendingCount = filtered.filter((r) => !r.approved).length;
+  const activeFilterCount = (filterDriver ? 1 : 0) + (from || to ? 1 : 0);
+  const hasActiveDrivers = drivers.some((d) => d.is_active);
 
   const presentIds = new Set(allRows.map((r) => r.cover_driver_id));
   const filterableDrivers = drivers.filter((d) => presentIds.has(d.id));
@@ -176,14 +184,55 @@ export function CoverDriverHoursTable({
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-xs text-text-muted">
+      <div className="md:hidden flex items-center gap-2">
+        <div className="flex p-0.5 rounded-xl border border-border bg-surface">
+          {([
+            [true, `Pending ${pendingCount}`],
+            [false, "All"],
+          ] as const).map(([value, label]) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={mobilePendingOnly === value}
+              onClick={() => setMobilePendingOnly(value)}
+              className={
+                "h-8 px-3 rounded-lg text-xs font-medium tabular-nums transition-colors " +
+                (mobilePendingOnly === value ? "bg-gold text-black" : "text-text-subtle")
+              }
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setMobileFiltersOpen((v) => !v)}
+          aria-expanded={mobileFiltersOpen}
+          className="h-9 px-3 rounded-xl border border-border bg-surface text-xs font-medium text-text-subtle"
+        >
+          Filters{activeFilterCount > 0 && <span className="text-gold"> · {activeFilterCount}</span>}
+        </button>
+        <span className="flex-1" />
+        {hasActiveDrivers && (
+          <button
+            type="button"
+            onClick={() => setShowAddMissed(true)}
+            aria-label="Add missed cover driver entry"
+            className="h-9 w-9 inline-flex items-center justify-center rounded-xl border border-border bg-surface text-text-primary"
+          >
+            <PlusIcon size={16} />
+          </button>
+        )}
+      </div>
+
+      <p className="text-xs text-text-muted max-md:hidden">
         <span className="font-medium text-text-primary">Clocked</span> = hours from that
         day&apos;s clock-in/out.{" "}
         <span className="font-medium text-text-primary">Approve</span> confirms the day for
         payment. Cover drivers are cash-only — every hour is cash, with no NI or bank split.
       </p>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={"grid grid-cols-1 sm:grid-cols-3 gap-3" + (mobileFiltersOpen ? "" : " max-md:hidden")}>
         <Select
           label="Cover driver"
           value={filterDriver}
@@ -201,7 +250,7 @@ export function CoverDriverHoursTable({
       </div>
 
       {drivers.filter((d) => d.is_active).length > 0 && (
-        <div>
+        <div className="max-md:hidden">
           <Button
             size="sm"
             variant="outline"
@@ -220,7 +269,53 @@ export function CoverDriverHoursTable({
           description="Hours appear here once a cover driver clocks in and out."
         />
       ) : (
-        <div className="overflow-x-auto -mx-1">
+        <>
+        <ul className="md:hidden -mx-1 divide-y divide-border border-y border-border">
+          {mobileRows.length === 0 && (
+            <li className="px-3 py-5 text-center text-sm text-text-muted">
+              All cover shifts in this range are approved.
+            </li>
+          )}
+          {mobileRows.map((r) => (
+            <li key={r.key} className="px-3 py-2.5 flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-[15px] font-medium text-text-primary truncate">{r.driver_name}</p>
+                <p className="text-xs text-text-muted tabular-nums truncate">
+                  {formatDDMMYYYY(r.work_date)} · {formatHoursMinsWords(r.approved ? r.approved.hours : r.clocked_hours)}
+                </p>
+              </div>
+              {r.approved ? (
+                <>
+                  <span className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-success tabular-nums">
+                    <CheckIcon size={12} />
+                    {formatGBP(r.approved.cash_amount)}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => handleDelete(r.approved!.id)}
+                    loading={deletingId === r.approved.id}
+                    aria-label="Remove approval"
+                    className="shrink-0 text-text-muted hover:text-danger"
+                  >
+                    <TrashIcon size={16} />
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => handleApprove(r)}
+                  loading={approvingKey === r.key}
+                  className="shrink-0 h-10"
+                >
+                  Approve
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="overflow-x-auto -mx-1 max-md:hidden">
           <table className="table-stack w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase tracking-wider text-text-muted border-b border-border">
@@ -309,6 +404,7 @@ export function CoverDriverHoursTable({
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {showAddMissed && (

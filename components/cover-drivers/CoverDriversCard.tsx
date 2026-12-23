@@ -73,12 +73,13 @@ export function CoverDriversCard({
       <CardHeader
         action={
           <Button size="sm" onClick={() => setShowAdd(true)} iconLeft={<PlusIcon size={16} />}>
-            Add Cover Driver
+            <span className="md:hidden">Add</span>
+            <span className="max-md:hidden">Add Cover Driver</span>
           </Button>
         }
       >
         <CardTitle>Cover Drivers</CardTitle>
-        <CardDescription>
+        <CardDescription className="max-md:hidden">
           Part-time drivers with their own login. Paid cash only — hours × rate plus delivery
           pay. They have their own Rota section, and are excluded from the NI report and
           payout sheet.
