@@ -161,6 +161,9 @@ export function EmployeesView({
   const [editing, setEditing] = React.useState<Employee | null>(null);
   const [scheduling, setScheduling] = React.useState<Employee | null>(null);
   const [showArchived, setShowArchived] = React.useState(false);
+  // Phones show staff or cover drivers, not both stacked, and can search staff.
+  const [mobilePeople, setMobilePeople] = React.useState<"staff" | "cover">("staff");
+  const [mobileStaffQuery, setMobileStaffQuery] = React.useState("");
   const [storeFilter, setStoreFilter] = React.useState<string>(
     lockToStore && defaultStoreId ? defaultStoreId : defaultStoreId ?? "all",
   );
@@ -242,6 +245,13 @@ export function EmployeesView({
     if (storeFilter !== "all" && e.store_id !== storeFilter) return false;
     return true;
   });
+
+  const staffNeedle = mobileStaffQuery.trim().toLowerCase();
+  const staffShown = staffNeedle
+    ? filtered.filter((e) => e.name.toLowerCase().includes(staffNeedle))
+    : filtered;
+  const onlyOnStaff = mobilePeople === "staff" ? "" : " max-md:hidden";
+  const onlyOnCover = mobilePeople === "cover" ? "" : " max-md:hidden";
 
   const activeCount = (directory ?? employees).filter(
     (e) => e.employment_status === "active",
@@ -592,11 +602,40 @@ export function EmployeesView({
 
       {/* ---------------- EMPLOYEES (cards) ---------------- */}
       {tab === "people" && (
-        <div className="flex flex-col gap-6">
-          <div className="md:hidden flex items-center gap-2">
-            <p className="flex-1 text-sm text-text-muted">
-              {activeCount} active employee{activeCount === 1 ? "" : "s"}
-            </p>
+        <div className="flex flex-col gap-6 max-md:gap-3">
+          <div
+            role="tablist"
+            aria-label="People"
+            className="md:hidden grid grid-cols-2 gap-1 p-1 rounded-xl bg-surface border border-border"
+          >
+            {([
+              ["staff", `Staff · ${activeCount}`],
+              ["cover", `Cover drivers · ${visibleCoverDrivers.filter((d) => d.is_active).length}`],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={mobilePeople === id}
+                onClick={() => setMobilePeople(id)}
+                className={
+                  "h-9 rounded-lg text-sm font-medium transition-colors " +
+                  (mobilePeople === id ? "bg-gold text-black" : "text-text-subtle")
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className={"md:hidden flex items-center gap-2" + onlyOnStaff}>
+            <input
+              type="search"
+              value={mobileStaffQuery}
+              onChange={(e) => setMobileStaffQuery(e.target.value)}
+              placeholder="Search staff…"
+              aria-label="Search staff"
+              className="min-w-0 flex-1 h-10 rounded-xl border border-border bg-surface px-3 text-base text-text-primary placeholder:text-text-muted focus:border-gold focus:outline-none"
+            />
             <Button size="sm" onClick={() => setShowAdd(true)} iconLeft={<PlusIcon size={16} />}>
               Add
             </Button>
@@ -607,12 +646,6 @@ export function EmployeesView({
                   label: showArchived ? "Hide archived / left" : "Show archived / left",
                   icon: <ArchiveIcon size={18} />,
                   onSelect: () => setShowArchived((v) => !v),
-                },
-                {
-                  label: "Jump to cover drivers",
-                  icon: <UsersIcon size={18} />,
-                  onSelect: () =>
-                    document.getElementById("cover-drivers")?.scrollIntoView({ behavior: "smooth" }),
                 },
               ]}
             />
@@ -641,6 +674,7 @@ export function EmployeesView({
             </Button>
           </div>
 
+          <div className={"contents" + onlyOnStaff}>
           {directoryError ? (
             <Card className="border-danger/40">
               <p className="text-sm text-danger">
@@ -670,7 +704,12 @@ export function EmployeesView({
             </Card>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 max-sm:gap-2">
-              {filtered.map((emp) => (
+              {staffNeedle && staffShown.length === 0 && (
+                <p className="md:hidden py-6 text-center text-sm text-text-muted">
+                  No staff match “{mobileStaffQuery.trim()}”.
+                </p>
+              )}
+              {staffShown.map((emp) => (
                 <EmployeeCard
                   key={emp.id}
                   employee={emp}
@@ -685,7 +724,9 @@ export function EmployeesView({
             </div>
           )}
 
-          <div id="cover-drivers" className="scroll-mt-20">
+          </div>
+
+          <div id="cover-drivers" className={"scroll-mt-20" + onlyOnCover}>
           <CoverDriversCard
             drivers={visibleCoverDrivers}
             days={visibleCoverDays}
@@ -700,10 +741,10 @@ export function EmployeesView({
           />
           </div>
 
-          <Card>
+          <Card className={onlyOnCover.trim() || undefined}>
             <CardHeader>
               <CardTitle>Cover Drivers &mdash; Hours &amp; Approvals</CardTitle>
-              <CardDescription>
+              <CardDescription className="max-md:hidden">
                 Approve each cover shift a driver clocked. Approved cash pay is hours ×
                 rate plus delivery pay.
               </CardDescription>

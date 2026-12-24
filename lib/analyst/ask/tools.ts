@@ -97,8 +97,8 @@ export async function cachedRun(
   input: Record<string, unknown>,
   opts: { fresh?: boolean } = {},
 ): Promise<{ result: AnalystResult<unknown>; cached: boolean }> {
-  // v3: channel split, labour and attendance issues return ready-made comparisons; older copies lack them.
-  const key = createHash("sha256").update(`v3|${name}|${stableJson(input)}`).digest("hex");
+  // v5: get_meal_deals adds a lunchtime subtotal; older copies lack it.
+  const key = createHash("sha256").update(`v5|${name}|${stableJson(input)}`).digest("hex");
   const db = getAnalystDb();
   // The cache is an optimisation: any failure here falls through to a live run.
   if (!opts.fresh) {
@@ -154,6 +154,7 @@ const LABELS: Record<string, string> = {
   get_category_sales: "Comparing menu categories",
   get_new_launches: "Checking new launches",
   get_meal_deals: "Counting meal deals",
+  get_daily_meal_deals: "Counting meal deals by day",
   get_hourly_sales: "Reading hourly sales",
   get_weekday_sales: "Comparing weekdays",
   get_daypart_sales: "Reading dayparts",

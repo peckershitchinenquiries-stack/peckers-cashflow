@@ -13,6 +13,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
+  PencilIcon,
   PlusIcon,
 } from "@/components/ui/icons";
 import {
@@ -495,6 +496,9 @@ export function DailyHoursApproval({
   /** Rows whose per-shift breakdown is open, by rowKey. */
   const [openShifts, setOpenShifts] = React.useState<string[]>([]);
   const [busyShift, setBusyShift] = React.useState<string | null>(null);
+
+  /** Phone rows whose correction boxes are open, by rowKey. Closed rows show a one-line summary. */
+  const [mobileEditing, setMobileEditing] = React.useState<string[]>([]);
 
   function toggleShifts(key: string) {
     setOpenShifts((prev) =>
@@ -1219,6 +1223,14 @@ export function DailyHoursApproval({
     // Only finished shifts can be signed off — one still running isn't
     // outstanding work, it's work happening.
     const pendingShifts = s.shiftRows.filter((r) => !r.approved && !r.open).length;
+    // Boxes open themselves whenever approving needs typing first.
+    const mobileMustEdit =
+      !canSignOff(s) ||
+      invalidHoursEdit(s) ||
+      (s.is_driver && (extraNeedsReason(s, "extraShort") || extraNeedsReason(s, "extraLong")));
+    const mobileOpenBoxes = mobileEditing.includes(key) || mobileMustEdit;
+    // Done folds the boxes back; typed corrections stay and show in the summary.
+    const canFoldBoxes = mobileEditing.includes(key) && !mobileMustEdit;
 
     return (
       <div
@@ -1229,11 +1241,11 @@ export function DailyHoursApproval({
         )}
       >
         <div className="flex-1 min-w-[8rem] basis-full sm:basis-auto">
-          <p className="font-medium truncate max-sm:whitespace-normal max-sm:leading-7">
+          <p className="font-medium truncate max-sm:whitespace-normal max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-1">
             {s.name}
             {s.kind === "cover" && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                 title="Cover driver — paid cash only, with no NI or bank split."
               >
                 Cover
@@ -1241,7 +1253,7 @@ export function DailyHoursApproval({
             )}
             {s.kind === "manager" && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                 title="Manager — only the deliveries they covered are settled here. Their salary is unaffected."
               >
                 Manager
@@ -1249,7 +1261,7 @@ export function DailyHoursApproval({
             )}
             {s.auto_clocked_out && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title="No clock-out was recorded — the scheduled shift end was used. Check the hours before approving."
               >
                 Auto out
@@ -1257,7 +1269,7 @@ export function DailyHoursApproval({
             )}
             {s.manual_entry && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title={
                   (s.kind === "manager"
                     ? "Deliveries entered by hand for a day with no clock record"
@@ -1274,7 +1286,7 @@ export function DailyHoursApproval({
               <button
                 type="button"
                 onClick={() => toggleShifts(key)}
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-border bg-surface-hover text-text-subtle font-medium hover:text-text-primary hover:border-gold/40"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-border bg-surface-hover text-text-subtle font-medium hover:text-text-primary hover:border-gold/40"
                 title={`Worked in ${s.shifts.length} separate shifts — ${s.shifts.join(", ")}. Each is approved on its own.`}
               >
                 {s.shifts.length} shifts
@@ -1286,7 +1298,7 @@ export function DailyHoursApproval({
             )}
             {crossStore && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-gold/40 bg-gold/10 text-gold font-medium"
                 title={`Worked at ${dayStores.map((id) => storeName(id) ?? "another store").join(" and ")}. Each store pays its own shift from its own till, so this day is approved shift by shift.`}
               >
                 {dayStores.length} stores
@@ -1294,7 +1306,7 @@ export function DailyHoursApproval({
             )}
             {strayOuts.length > 0 && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title={`Clocked out at a store this day has no shift for. If they moved mid-shift and never clocked out and back in, the whole span is billed to ${strayOuts.map((o) => storeName(o.store_id ?? null) ?? "where it started").join(", ")} — split it with a manual clock entry before approving, or the other store pays nothing.`}
               >
                 Clocked out elsewhere
@@ -1302,7 +1314,7 @@ export function DailyHoursApproval({
             )}
             {missingDeliveries(s) && (
               <span
-                className="ml-2 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
+                className="ml-2 max-sm:ml-0 align-middle text-[10px] uppercase tracking-wide rounded px-1.5 py-0.5 border border-warning/40 bg-warning/10 text-warning font-medium"
                 title="This driver recorded no deliveries for the day. If that's wrong, correct it before approving — deliveries are paid per drop."
               >
                 No deliveries
@@ -1498,7 +1510,7 @@ export function DailyHoursApproval({
                   )}
                 </div>
               ))}
-              <p className="px-3 py-2 text-[11px] text-text-subtle">
+              <p className="px-3 py-2 text-[11px] text-text-subtle max-md:hidden">
                 {crossStore
                   ? "This day was worked at more than one store. Each shift is approved on its own and paid by the store it was worked at — there is no whole-day figure to set."
                   : "Each shift is paid only once approved. Approving the whole day above signs off every outstanding shift at once."}
@@ -1572,12 +1584,41 @@ export function DailyHoursApproval({
             this day off.
           </p>
         ) : (
-          <div className="flex w-full sm:w-auto items-center gap-2 flex-wrap justify-start sm:justify-end max-sm:grid max-sm:grid-cols-2 max-sm:rounded-xl max-sm:border max-sm:border-border max-sm:bg-bg/40 max-sm:p-2.5">
+          <div
+            className={cn(
+              "flex w-full sm:w-auto items-center gap-2 flex-wrap justify-start sm:justify-end",
+              mobileOpenBoxes
+                ? "max-sm:grid max-sm:grid-cols-2 max-sm:rounded-xl max-sm:border max-sm:border-border max-sm:bg-bg/40 max-sm:p-2.5"
+                : "max-sm:flex-nowrap",
+            )}
+          >
+            {/* Phones: one line until a correction is needed; Edit opens the boxes. */}
+            {!mobileOpenBoxes && (
+              <button
+                type="button"
+                onClick={() => setMobileEditing((p) => [...p, key])}
+                aria-label={`Edit hours${s.is_driver ? " and deliveries" : ""} for ${s.name}`}
+                className="sm:hidden min-w-0 flex-1 h-10 px-3 inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface text-xs text-text-subtle tabular-nums active:bg-surface-hover"
+              >
+                <PencilIcon size={13} className="shrink-0 text-text-muted" />
+                <span className="truncate">
+                  {s.kind !== "manager" && formatHoursMinsWords(effHours(s))}
+                  {s.kind !== "manager" && s.is_driver && " · "}
+                  {s.is_driver && (
+                    <>
+                      {effDeliveries(s, "short")} SD · {effDeliveries(s, "long")} LD
+                      {(effDeliveries(s, "extraShort") > 0 || effDeliveries(s, "extraLong") > 0) &&
+                        ` · +${effDeliveries(s, "extraShort") + effDeliveries(s, "extraLong")}`}
+                    </>
+                  )}
+                </span>
+              </button>
+            )}
             {/* No hours box on a manager row: their pay is a fixed daily wage
                 that this app never touches, so an editable figure here would
                 imply a correction that changes nothing. */}
             {s.kind !== "manager" && (
-            <div className="flex flex-col items-end gap-0.5 max-sm:col-span-2 max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:justify-between">
+            <div className={cn("flex flex-col items-end gap-0.5 max-sm:col-span-2 max-sm:flex-row max-sm:flex-wrap max-sm:items-center max-sm:justify-between", !mobileOpenBoxes && "max-sm:hidden")}>
               <span className="sm:hidden text-[10px] uppercase tracking-wider text-text-muted">Hours</span>
               <HoursMinsInput
                 value={edited[key] ?? formatHoursMins(s.clocked_hours)}
@@ -1601,7 +1642,7 @@ export function DailyHoursApproval({
                 delivery boxes on a kitchen shift are just noise. */}
             {s.is_driver && (
               <>
-                <div className="flex items-center gap-1 max-sm:min-w-0 [&>input]:max-sm:min-w-0 [&>input]:max-sm:flex-1 [&>input]:max-sm:h-10 [&>input]:max-sm:text-base">
+                <div className={cn("flex items-center gap-1 max-sm:min-w-0 [&>input]:max-sm:min-w-0 [&>input]:max-sm:flex-1 [&>input]:max-sm:h-10 [&>input]:max-sm:text-base", !mobileOpenBoxes && "max-sm:hidden")}>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1645,7 +1686,7 @@ export function DailyHoursApproval({
                     like the Rota's delivery modal, so a reason box appears
                     inline the moment that becomes true rather than after the
                     server rejects the approval. */}
-                <div className="flex items-center gap-1 max-sm:min-w-0 [&>input]:max-sm:min-w-0 [&>input]:max-sm:flex-1 [&>input]:max-sm:h-10 [&>input]:max-sm:text-base">
+                <div className={cn("flex items-center gap-1 max-sm:min-w-0 [&>input]:max-sm:min-w-0 [&>input]:max-sm:flex-1 [&>input]:max-sm:h-10 [&>input]:max-sm:text-base", !mobileOpenBoxes && "max-sm:hidden")}>
                   <input
                     type="text"
                     inputMode="numeric"
@@ -1719,12 +1760,28 @@ export function DailyHoursApproval({
               </>
             )}
 
+            {canFoldBoxes && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setMobileEditing((p) => p.filter((k) => k !== key))}
+                className="sm:hidden max-sm:min-h-11"
+              >
+                Done
+              </Button>
+            )}
             <Button
               variant="primary"
               size="sm"
               onClick={() => doApprove(s)}
               loading={busy}
-              className="max-sm:col-span-2 max-sm:min-h-11"
+              className={
+                !mobileOpenBoxes
+                  ? "max-sm:shrink-0 max-sm:h-10 max-sm:px-5"
+                  : canFoldBoxes
+                    ? "max-sm:min-h-11"
+                    : "max-sm:col-span-2 max-sm:min-h-11"
+              }
               disabled={
                 !canSignOff(s) ||
                 (s.kind !== "manager" && !(effHours(s) > 0)) ||
@@ -1879,7 +1936,7 @@ export function DailyHoursApproval({
       </div>
 
       {/* Selected day */}
-      <section className="rounded-xl border border-border bg-surface">
+      <section id="approval-selected-day" className="rounded-xl border border-border bg-surface scroll-mt-20">
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 px-4 py-3 border-b border-border">
           <div className="min-w-0">
             <h3 className="text-base font-semibold text-text-primary break-words">
@@ -1961,7 +2018,15 @@ export function DailyHoursApproval({
                 <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-border">
                   <button
                     type="button"
-                    onClick={() => setSelectedDate(date)}
+                    onClick={() => {
+                      setSelectedDate(date);
+                      // Phones list these dates without their rows, so opening one jumps up to it.
+                      if (window.matchMedia("(max-width: 767px)").matches) {
+                        document
+                          .getElementById("approval-selected-day")
+                          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }
+                    }}
                     className="text-left text-sm font-medium text-text-primary hover:text-gold transition-colors"
                     title="Open this day"
                   >
@@ -1984,7 +2049,10 @@ export function DailyHoursApproval({
                     </Button>
                   )}
                 </div>
-                <div className="px-3 divide-y divide-border/60">
+                <p className="md:hidden px-3 py-2 text-xs text-text-muted truncate">
+                  {rows.map((r) => r.name).join(", ")}
+                </p>
+                <div className="px-3 divide-y divide-border/60 max-md:hidden">
                   {rows.map((s) => renderRow(s))}
                 </div>
               </div>

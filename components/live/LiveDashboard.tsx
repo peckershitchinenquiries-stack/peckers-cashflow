@@ -41,7 +41,8 @@ import {
 } from "@/lib/cover-driver-hours";
 import { Button } from "@/components/ui/Button";
 import { ActionMenu } from "@/components/ui/ActionMenu";
-import { PlusIcon } from "@/components/ui/icons";
+import { ChevronRightIcon, InfoIcon, PlusIcon } from "@/components/ui/icons";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import {
   ManualClockEntryModal,
   type ManualEntryCandidate,
@@ -112,6 +113,19 @@ const MOBILE_FILTERS: { id: MobileFilter; label: string; statuses: LiveDashboard
   { id: "done", label: "Clocked out", statuses: ["clocked_out"] },
   { id: "off", label: "Off", statuses: ["day_off", "on_leave", "tbc"] },
 ];
+
+// Phone order: who needs attention first, who is off last (folded away).
+const MOBILE_STATUS_RANK: Record<LiveDashboardStatus, number> = {
+  late: 0,
+  absent: 1,
+  expected: 2,
+  on_shift: 3,
+  clocked_out: 4,
+  tbc: 5,
+  on_leave: 6,
+  day_off: 7,
+};
+const MOBILE_OFF_STATUSES: LiveDashboardStatus[] = ["day_off", "on_leave", "tbc"];
 
 const STATUS_STYLES: Record<LiveDashboardStatus, { label: string; cls: string }> = {
   on_shift: { label: "On Shift", cls: "bg-success/15 text-success border-success/40" },
@@ -200,16 +214,26 @@ function rateOf(emp: LiveEmployee): number {
   return Number(emp.hourly_ni_rate ?? emp.hourly_rate ?? 0) || 0;
 }
 
-/** Attendance status for a manager from their clock row. */
-type ManagerStatus = "on_shift" | "clocked_out" | "not_in";
-function managerStatusOf(mc: ManagerClockEvent | null | undefined): ManagerStatus {
+/**
+ * Attendance status for a manager. The clock wins over the rota: a manager's
+ * clock-in does not convert a Day Off cell the way an employee's does, so one
+ * who comes in on a day off must still read as working.
+ */
+type ManagerStatus = "on_shift" | "clocked_out" | "day_off" | "on_leave" | "not_in";
+function managerStatusOf(
+  mc: ManagerClockEvent | null | undefined,
+  shift: ManagerShift | null | undefined,
+): ManagerStatus {
   if (mc?.clock_out_at) return "clocked_out";
   if (mc?.clock_in_at) return "on_shift";
+  if (shift?.is_day_off) return shift.is_on_leave ? "on_leave" : "day_off";
   return "not_in";
 }
 const MANAGER_STATUS: Record<ManagerStatus, { label: string; cls: string }> = {
   on_shift: { label: "On Shift", cls: "bg-success/15 text-success border-success/40" },
   clocked_out: { label: "Clocked Out", cls: "bg-surface-hover text-text-subtle border-border" },
+  day_off: STATUS_STYLES.day_off,
+  on_leave: STATUS_STYLES.on_leave,
   not_in: { label: "Not clocked in", cls: "bg-warning/15 text-warning border-warning/40" },
 };
 
@@ -244,6 +268,17 @@ export function LiveDashboard({
   const [mobileQuery, setMobileQuery] = React.useState("");
   const [mobileFilter, setMobileFilter] = React.useState<MobileFilter>("all");
   const mobileNeedle = mobileQuery.trim().toLowerCase();
+  // Phone-only fold-outs, keyed `${storeId}:off|cover|wages|away`.
+  const [mobileOpen, setMobileOpen] = React.useState<Set<string>>(() => new Set());
+  const toggleMobile = (key: string) =>
+    setMobileOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const [statusKeyOpen, setStatusKeyOpen] = React.useState(false);
+  const closeStatusKey = React.useCallback(() => setStatusKeyOpen(false), []);
   const mobileFiltering = mobileNeedle !== "" || mobileFilter !== "all";
   const showOnMobile = (name: string, status: LiveDashboardStatus) =>
     (mobileNeedle === "" || name.toLowerCase().includes(mobileNeedle)) &&
@@ -537,15 +572,23 @@ export function LiveDashboard({
       </div>
 
       <div className="md:hidden sticky top-[calc(3.5rem+1px+env(safe-area-inset-top))] z-20 -mx-4 px-4 py-2 bg-bg/95 backdrop-blur border-b border-border flex flex-col gap-2">
-        <div className="relative">
+        <div className="flex items-center gap-2">
           <input
             type="search"
             value={mobileQuery}
             onChange={(e) => setMobileQuery(e.target.value)}
             placeholder="Find a person…"
             aria-label="Find a person"
-            className="w-full h-11 rounded-xl border border-border bg-surface px-3 text-base text-text-primary placeholder:text-text-muted focus:border-gold focus:outline-none"
+            className="min-w-0 flex-1 h-11 rounded-xl border border-border bg-surface px-3 text-base text-text-primary placeholder:text-text-muted focus:border-gold focus:outline-none"
           />
+          <button
+            type="button"
+            onClick={() => setStatusKeyOpen(true)}
+            aria-label="Status key"
+            className="shrink-0 h-11 w-11 inline-flex items-center justify-center rounded-xl border border-border bg-surface text-text-muted"
+          >
+            <InfoIcon size={18} />
+          </button>
         </div>
         <div className="flex gap-1.5 overflow-x-auto [scrollbar-width:none] -mx-1 px-1">
           {MOBILE_FILTERS.map((f) => (
@@ -845,6 +888,44 @@ export function LiveDashboard({
             expectedTotal + managerExpectedTotal + coverExpectedTotal;
           const actualGrandTotal = actualTotal + managerActualTotal + coverActualTotal;
 
+          const byMobileRank = <T extends { status: LiveDashboardStatus }>(a: T, b: T) =>
+            MOBILE_STATUS_RANK[a.status] - MOBILE_STATUS_RANK[b.status];
+          const mobileStaffMatches = wageRows
+            .filter((r) => showOnMobile(r.emp.name, r.status))
+            .sort(byMobileRank);
+          const mobileStaffOff = mobileStaffMatches.filter((r) =>
+            MOBILE_OFF_STATUSES.includes(r.status),
+          );
+          const foldStaffOff = !mobileFiltering && !mobileOpen.has(`${store.id}:off`);
+          const mobileStaffShown = foldStaffOff
+            ? mobileStaffMatches.filter((r) => !MOBILE_OFF_STATUSES.includes(r.status))
+            : mobileStaffMatches;
+          // Booked or clocked in; usual availability alone is not a booking.
+          const coverIsOn = (r: (typeof storeCoverRows)[number]) => {
+            const booked = coverShiftByDriver.get(r.driver.id);
+            return (
+              !!r.clock?.clock_in_at || (!!booked && !booked.is_day_off && !!booked.start_time)
+            );
+          };
+          const coverOnCount = storeCoverRows.filter(coverIsOn).length;
+          const mobileCoverMatches = storeCoverRows
+            .filter((r) => showOnMobile(r.driver.name, r.status))
+            .sort((a, b) => Number(coverIsOn(b)) - Number(coverIsOn(a)) || byMobileRank(a, b));
+          const mobileCoverHidden = mobileCoverMatches.filter((r) => !coverIsOn(r)).length;
+          const foldCover = !mobileFiltering && !mobileOpen.has(`${store.id}:cover`);
+          const mobileCoverShown = foldCover
+            ? mobileCoverMatches.filter(coverIsOn)
+            : mobileCoverMatches;
+          const wagePct =
+            expectedGrandTotal > 0
+              ? Math.min(100, (actualGrandTotal / expectedGrandTotal) * 100)
+              : actualGrandTotal > 0
+                ? 100
+                : 0;
+          const awayCount = awayStaff.length + awayManagers.length;
+          const foldButton =
+            "w-full h-10 px-3 rounded-xl border border-dashed border-border text-left text-xs font-medium text-gold active:bg-surface-hover";
+
           return (
             // A plain div, not <Card>: `cn` is a bare join with no
             // tailwind-merge, so Card's own `p-5` outranks a passed `p-0` and
@@ -935,13 +1016,13 @@ export function LiveDashboard({
                 {/* Manager attendance — clock in/out for monitoring (fixed salary) */}
                 {storeManagers.length > 0 && (
                   <div className="mt-3 rounded-lg border border-border bg-surface md:bg-surface-hover/50 px-2.5 py-2 md:p-3">
-                    <div className="text-[10px] uppercase tracking-wider text-text-muted mb-2">
+                    <div className="text-[10px] uppercase tracking-wider text-text-muted mb-2 max-md:mb-1">
                       Manager attendance
                     </div>
-                    <div className="flex flex-col gap-2">
+                    <div className="flex flex-col gap-2 max-md:gap-1">
                       {storeManagers.map((m) => {
                         const mc = managerClockByMgr.get(m.id);
-                        const status = managerStatusOf(mc);
+                        const status = managerStatusOf(mc, managerShiftByMgr.get(m.id));
                         const style = MANAGER_STATUS[status];
                         const mgrSessions = managerSessionsByMgr.get(m.id);
                         const worked = mc?.clock_in_at
@@ -964,9 +1045,38 @@ export function LiveDashboard({
                           )
                           .join(", ");
                         return (
+                          <React.Fragment key={m.id}>
+                          <div className="md:hidden flex items-center gap-2 min-h-7">
+                            <span className="min-w-0 flex-1 flex items-center gap-1.5 text-sm font-medium text-text-primary">
+                              <span className="truncate">{m.name || m.username}</span>
+                              {m.store_id !== store.id && (
+                                <span className="shrink-0 px-1 py-px rounded text-[9px] font-medium uppercase tracking-wide bg-gold/15 text-gold border border-gold/30">
+                                  visiting
+                                </span>
+                              )}
+                            </span>
+                            <span className="shrink-0 text-[11px] text-text-muted tabular-nums">
+                              {mc?.clock_in_at && (
+                                <>
+                                  {formatTimeOnly(mc.clock_in_at)}
+                                  {mc.clock_out_at ? `–${formatTimeOnly(mc.clock_out_at)}` : ""}
+                                  {" · "}
+                                  {formatHoursMinsWords(worked)}
+                                </>
+                              )}
+                              {mgrDrops > 0 && <span className="text-gold"> · {mgrDrops} drops</span>}
+                            </span>
+                            <span
+                              className={
+                                "shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium border " +
+                                style.cls
+                              }
+                            >
+                              {style.label}
+                            </span>
+                          </div>
                           <div
-                            key={m.id}
-                            className="flex items-start justify-between gap-3"
+                            className="max-md:hidden flex items-start justify-between gap-3"
                           >
                             <div className="min-w-0">
                               <div className="text-sm font-medium text-text-primary truncate">
@@ -1028,6 +1138,7 @@ export function LiveDashboard({
                               )}
                             </div>
                           </div>
+                          </React.Fragment>
                         );
                       })}
                     </div>
@@ -1036,7 +1147,38 @@ export function LiveDashboard({
 
                 {/* Daily wage bill — actual clocked so far against the day's
                     expected total, with a bar so the gap reads at a glance. */}
-                <div className="mt-3 rounded-lg border border-border bg-surface md:bg-surface-hover px-3 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => toggleMobile(`${store.id}:wages`)}
+                  aria-expanded={mobileOpen.has(`${store.id}:wages`)}
+                  className="md:hidden mt-2 w-full rounded-lg border border-border bg-surface px-3 py-2 text-left"
+                >
+                  <span className="flex items-center justify-between gap-2 text-xs tabular-nums">
+                    <span className="text-text-muted">
+                      Wages <span className="text-gold font-semibold text-sm">{formatGBP(actualGrandTotal)}</span> of{" "}
+                      <span className="text-text-primary font-medium">{formatGBP(expectedGrandTotal)}</span>
+                    </span>
+                    <ChevronRightIcon
+                      size={14}
+                      className={
+                        "text-text-muted transition-transform " +
+                        (mobileOpen.has(`${store.id}:wages`) ? "rotate-90" : "")
+                      }
+                    />
+                  </span>
+                  <span className="mt-1.5 block h-1 rounded-full bg-border overflow-hidden">
+                    <span className="block h-full rounded-full bg-gold" style={{ width: `${wagePct}%` }} />
+                  </span>
+                  {mobileOpen.has(`${store.id}:wages`) && (
+                    <span className="mt-1.5 block text-[11px] text-text-muted tabular-nums">
+                      {formatGBP(actualTotal)} staff
+                      {storeManagers.length > 0 && <> + {formatGBP(managerActualTotal)} managers</>}
+                      {hasCover && <> + {formatGBP(coverActualTotal)} cover</>} so far, of{" "}
+                      {formatGBP(expectedGrandTotal)} expected today
+                    </span>
+                  )}
+                </button>
+                <div className="max-md:hidden mt-3 rounded-lg border border-border bg-surface md:bg-surface-hover px-3 py-2.5">
                   <div className="flex items-end justify-between gap-3">
                     <div className="min-w-0">
                       <div className="text-[10px] uppercase tracking-wider text-text-muted">
@@ -1079,9 +1221,33 @@ export function LiveDashboard({
                 </div>
 
                 {/* Home staff & managers working at the other store today */}
-                {(awayStaff.length > 0 || awayManagers.length > 0) && (
-                  <div className="mt-3 rounded-lg border border-gold/30 bg-gold/5 px-3 py-2.5 md:p-3">
-                    <div className="text-[10px] uppercase tracking-wider text-gold/90 mb-1.5">
+                {awayCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleMobile(`${store.id}:away`)}
+                    aria-expanded={mobileOpen.has(`${store.id}:away`)}
+                    className="md:hidden mt-2 w-full flex items-center justify-between gap-2 rounded-lg border border-gold/30 bg-gold/5 px-3 h-9 text-xs text-gold"
+                  >
+                    <span>
+                      {awayCount} working at another store today
+                    </span>
+                    <ChevronRightIcon
+                      size={14}
+                      className={
+                        "transition-transform " +
+                        (mobileOpen.has(`${store.id}:away`) ? "rotate-90" : "")
+                      }
+                    />
+                  </button>
+                )}
+                {awayCount > 0 && (
+                  <div
+                    className={
+                      "mt-3 rounded-lg border border-gold/30 bg-gold/5 px-3 py-2.5 md:p-3" +
+                      (mobileOpen.has(`${store.id}:away`) ? " max-md:mt-1.5" : " max-md:hidden")
+                    }
+                  >
+                    <div className="text-[10px] uppercase tracking-wider text-gold/90 mb-1.5 max-md:hidden">
                       Working at another store today
                     </div>
                     <div className="flex flex-col gap-1">
@@ -1128,7 +1294,7 @@ export function LiveDashboard({
                       No employees match.
                     </p>
                   )}
-                {wageRows.filter((r) => showOnMobile(r.emp.name, r.status)).map((r) => (
+                {mobileStaffShown.map((r) => (
                   <LivePersonCard
                     key={r.emp.id}
                     name={r.emp.name}
@@ -1152,6 +1318,16 @@ export function LiveDashboard({
                     manualReason={r.manualReason}
                   />
                 ))}
+                {!mobileFiltering && mobileStaffOff.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => toggleMobile(`${store.id}:off`)}
+                    aria-expanded={!foldStaffOff}
+                    className={foldButton}
+                  >
+                    {foldStaffOff ? `+ ${mobileStaffOff.length} off today` : "Hide people off today"}
+                  </button>
+                )}
               </div>
 
               <div className="hidden md:block overflow-x-auto">
@@ -1275,7 +1451,10 @@ export function LiveDashboard({
               {hasCover && (
                 <div className="border-t-2 border-gold/30">
                   <div className="px-3 py-2 bg-gold/5 text-[10px] uppercase tracking-wider text-gold/90 flex items-center justify-between gap-2">
-                    <span>Cover drivers · {storeCoverRows.length}</span>
+                    <span className="md:hidden">
+                      Cover drivers · {coverOnCount} of {storeCoverRows.length}
+                    </span>
+                    <span className="max-md:hidden">Cover drivers · {storeCoverRows.length}</span>
                     {canAddClockIn && (
                       <button
                         onClick={() => setAdding({ mode: "cover_driver", storeId: store.id })}
@@ -1293,7 +1472,10 @@ export function LiveDashboard({
                           No cover drivers match.
                         </p>
                       )}
-                    {storeCoverRows.filter((r) => showOnMobile(r.driver.name, r.status)).map((r) => (
+                    {!mobileFiltering && coverOnCount === 0 && (
+                      <p className="px-2 py-1.5 text-xs text-text-muted">No cover drivers booked today.</p>
+                    )}
+                    {mobileCoverShown.map((r) => (
                       <LivePersonCard
                         key={r.driver.id}
                         name={r.driver.name}
@@ -1318,6 +1500,18 @@ export function LiveDashboard({
                         manualReason={r.clock?.manual_entry_reason ?? null}
                       />
                     ))}
+                    {!mobileFiltering && mobileCoverHidden > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => toggleMobile(`${store.id}:cover`)}
+                        aria-expanded={!foldCover}
+                        className={foldButton}
+                      >
+                        {foldCover
+                          ? `+ ${mobileCoverHidden} more cover driver${mobileCoverHidden === 1 ? "" : "s"}`
+                          : "Show booked only"}
+                      </button>
+                    )}
                   </div>
 
                   <div className="hidden md:block overflow-x-auto">
@@ -1544,7 +1738,20 @@ export function LiveDashboard({
         />
       )}
 
-      <Card className="p-3 md:p-5 text-xs text-text-muted">
+      <BottomSheet open={statusKeyOpen} onClose={closeStatusKey} title="Status key">
+        <ul className="px-2 pb-2 flex flex-col gap-2.5 text-sm">
+          {(["late", "absent", "expected", "on_shift", "clocked_out", "day_off", "on_leave", "tbc"] as LiveDashboardStatus[]).map(
+            (s) => (
+              <li key={s} className="flex items-center gap-2.5">
+                <span className={"inline-block h-3.5 w-3.5 rounded-sm border " + STATUS_STYLES[s].cls} />
+                <span className="text-text-primary">{STATUS_STYLES[s].label}</span>
+              </li>
+            ),
+          )}
+        </ul>
+      </BottomSheet>
+
+      <Card className="p-3 md:p-5 text-xs text-text-muted max-md:hidden">
         <div className="flex items-center gap-x-3 gap-y-1.5 md:gap-4 flex-wrap">
           <span className="text-text-subtle font-medium">Status key:</span>
           {(["on_shift", "expected", "late", "clocked_out", "day_off", "on_leave", "absent", "tbc"] as LiveDashboardStatus[]).map(

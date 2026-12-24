@@ -19,14 +19,25 @@ import {
   formatGBP,
   formatHoursMinsWords,
   formatShiftRange,
+  londonHHMM,
+  storeShortLabel,
   parseISODate,
   startOfISOWeek,
   toISODate,
   todayISO,
   weekdayIndex,
 } from "@/lib/utils";
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon } from "@/components/ui/icons";
+import {
+  AlertIcon,
+  CalendarIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  InfoIcon,
+  MoreIcon,
+  PlusIcon,
+} from "@/components/ui/icons";
 import { ActionMenu } from "@/components/ui/ActionMenu";
+import { BottomSheet } from "@/components/ui/BottomSheet";
 import { HoursMinsDisplay } from "@/components/ui/HoursMinsDisplay";
 import { applyScheduleToWeek } from "@/app/actions/schedule";
 import { splitWeekNiCash } from "@/lib/cash-flow";
@@ -229,6 +240,20 @@ export function RotaView({
     setMobileDayIso(t >= rangeStartIso && t <= rangeEndIso ? t : rangeStartIso);
   }, [rangeStartIso, rangeEndIso]);
   const mobileDay = React.useMemo(() => parseISODate(mobileDayIso), [mobileDayIso]);
+  // Phone rows keep only name, hours, wages and the day's shift; the rest opens here.
+  // The id outlives the open flag so the sheet keeps its content while sliding away.
+  const [detailEmpId, setDetailEmpId] = React.useState<string | null>(null);
+  const [detailOpen, setDetailOpen] = React.useState(false);
+  const [visitorSheetOpen, setVisitorSheetOpen] = React.useState(false);
+  const closeVisitorSheet = React.useCallback(() => setVisitorSheetOpen(false), []);
+  const openDetail = React.useCallback((id: string) => {
+    setDetailEmpId(id);
+    setDetailOpen(true);
+  }, []);
+  const closeDetail = React.useCallback(() => setDetailOpen(false), []);
+  // Unbooked cover drivers fold away on phones; each new day starts folded.
+  const [showAllCover, setShowAllCover] = React.useState(false);
+  React.useEffect(() => setShowAllCover(false), [mobileDayIso, activeStoreId]);
   const dayStripRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     dayStripRef.current
@@ -892,15 +917,21 @@ export function RotaView({
     );
   }
 
-  function groupHeadingItem(label: string, note: string): React.ReactNode {
+  function groupHeadingItem(label: string, count: React.ReactNode): React.ReactNode {
     if (groupCount < 2) return null;
     return (
-      <li className="px-4 py-1.5 bg-surface-hover/40 text-[11px] text-text-muted">
-        <span className="uppercase tracking-wider font-medium text-text-subtle">{label}</span>
-        <span> · {note}</span>
+      <li className="px-4 py-1.5 bg-surface-hover/40 text-[10px] uppercase tracking-wider font-medium text-text-subtle">
+        {label} <span className="tabular-nums text-text-muted">{count}</span>
       </li>
     );
   }
+
+  // The day cell squeezed into a fixed-width pill at the end of a phone row.
+  const MOBILE_PILL =
+    "w-[7.5rem] shrink-0 [&>*]:min-h-10 [&>*]:py-1.5 [&>*]:px-1.5 [&>*]:text-[13px] [&>*]:leading-tight";
+
+  const VISITING_TAG =
+    "shrink-0 px-1 py-px rounded text-[9px] font-medium uppercase tracking-wide bg-gold/15 text-gold border border-gold/30 align-middle";
 
   const MANAGER_NOTE = "fixed daily wage, not in the wage bill";
   const STAFF_NOTE = "NI up to their weekly limit, cash above it";
@@ -1437,6 +1468,81 @@ export function RotaView({
     );
   }
 
+  // Phone list order for the selected day: whoever works here first, earliest
+  // start first. A booking wins; an unbooked clock-in here still counts.
+  function staffStartHere(emp: RotaEmployee): string | null {
+    const booked = (shiftByKey.get(`${emp.id}:${mobileDayIso}`) ?? [])
+      .filter((x) => x.store_id === activeStoreId && !x.is_day_off && x.start_time)
+      .map((x) => x.start_time!.slice(0, 5))
+      .sort()[0];
+    if (booked) return booked;
+    const inAt = storeDayAttendance(
+      emp.id,
+      mobileDayIso,
+      clockByKey.get(`${emp.id}:${mobileDayIso}`),
+    ).firstInAt;
+    return inAt ? londonHHMM(new Date(inAt)) : null;
+  }
+
+  // Usual availability is not a booking, so it does not count as working.
+  function coverStartHere(driver: CoverDriver): string | null {
+    const key = `${driver.id}:${mobileDayIso}`;
+    const cell = coverShiftByKey.get(key);
+    if (cell && !cell.is_day_off && cell.start_time) return cell.start_time.slice(0, 5);
+    const inAt = coverClockByKey.get(key)?.clock_in_at;
+    return inAt ? londonHHMM(new Date(inAt)) : null;
+  }
+
+  function byStartThenName<T>(items: T[], startOf: (item: T) => string | null) {
+    const withStart = items.map((item, i) => ({ item, start: startOf(item), i }));
+    const working = withStart
+      .filter((x) => x.start)
+      .sort((a, b) => a.start!.localeCompare(b.start!) || a.i - b.i)
+      .map((x) => x.item);
+    const rest = withStart.filter((x) => !x.start).map((x) => x.item);
+    return { working, rest };
+  }
+
+  const mobileStaff = byStartThenName(rotaEmployees, staffStartHere);
+  const mobileCover = byStartThenName(activeCoverDrivers, coverStartHere);
+  const mobileCoverShown = showAllCover
+    ? [...mobileCover.working, ...mobileCover.rest]
+    : mobileCover.working;
+
+  function addVisitor(v: string) {
+    if (v.startsWith("m:")) {
+      setAddedManagerVisitorIds((p) => [...p, v.slice(2)]);
+      setGroupFilter((f) => (f === "all" ? f : "managers"));
+    } else if (v.startsWith("e:")) {
+      setAddedVisitorIds((p) => [...p, v.slice(2)]);
+      setGroupFilter((f) => (f === "all" ? f : "staff"));
+    }
+  }
+
+  const visitorOptions = (
+    <>
+      {eligibleManagerVisitors.length > 0 && (
+        <optgroup label="Managers">
+          {eligibleManagerVisitors.map((m) => (
+            <option key={m.id} value={`m:${m.id}`}>
+              {m.name || m.username || "Manager"} —{" "}
+              {storeById.get(m.store_id ?? "")?.name ?? "Other store"}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {eligibleVisitors.length > 0 && (
+        <optgroup label="Staff">
+          {eligibleVisitors.map((e) => (
+            <option key={e.id} value={`e:${e.id}`}>
+              {e.name} — {storeById.get(e.store_id ?? "")?.name ?? "Other store"}
+            </option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-4 md:gap-6">
       {/* Store tabs & week nav */}
@@ -1455,7 +1561,8 @@ export function RotaView({
                     : "bg-surface text-text-primary border-border hover:bg-surface-hover")
                 }
               >
-                {store.name}
+                <span className="md:hidden">{storeShortLabel(store.name)}</span>
+                <span className="max-md:hidden">{store.name}</span>
               </button>
             ))}
             <Button
@@ -1579,50 +1686,43 @@ export function RotaView({
           as groups in a single table, so a day's whole cover reads in one place. */}
       <Card className="overflow-hidden p-0 max-md:p-0">
         <CardHeader
-          className="px-5 pt-5 mb-3 flex-row items-start justify-between gap-3 max-md:px-4 max-md:pt-4 max-sm:flex-col"
+          className="px-5 pt-5 mb-3 flex-row items-start justify-between gap-3 max-md:px-4 max-md:pt-4 max-md:mb-2 max-md:items-center"
           action={
             (eligibleVisitors.length > 0 || eligibleManagerVisitors.length > 0) && (
-              <select
-                className="h-10 min-w-[240px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary hover:bg-surface-hover cursor-pointer max-sm:w-full"
-                value=""
-                onChange={(e) => {
-                  const v = e.target.value;
-                  if (v.startsWith("m:")) {
-                    setAddedManagerVisitorIds((p) => [...p, v.slice(2)]);
-                    setGroupFilter((f) => (f === "all" ? f : "managers"));
-                  } else if (v.startsWith("e:")) {
-                    setAddedVisitorIds((p) => [...p, v.slice(2)]);
-                    setGroupFilter((f) => (f === "all" ? f : "staff"));
-                  }
-                }}
-                title="Add someone from another store to cover a shift here"
-              >
-                <option value="">+ Add from another store…</option>
-                {eligibleManagerVisitors.length > 0 && (
-                  <optgroup label="Managers">
-                    {eligibleManagerVisitors.map((m) => (
-                      <option key={m.id} value={`m:${m.id}`}>
-                        {m.name || m.username || "Manager"} —{" "}
-                        {storeById.get(m.store_id ?? "")?.name ?? "Other store"}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {eligibleVisitors.length > 0 && (
-                  <optgroup label="Staff">
-                    {eligibleVisitors.map((e) => (
-                      <option key={e.id} value={`e:${e.id}`}>
-                        {e.name} — {storeById.get(e.store_id ?? "")?.name ?? "Other store"}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
+              <>
+                <select
+                  className="h-10 min-w-[240px] rounded-xl border border-border bg-surface px-3 text-sm text-text-primary hover:bg-surface-hover cursor-pointer max-md:hidden"
+                  value=""
+                  onChange={(e) => addVisitor(e.target.value)}
+                  title="Add someone from another store to cover a shift here"
+                >
+                  <option value="">+ Add from another store…</option>
+                  {visitorOptions}
+                </select>
+                {/* Phones: our own sheet, not the native picker. Android indents
+                    grouped options but not their wrapped second line. */}
+                <button
+                  type="button"
+                  onClick={() => setVisitorSheetOpen(true)}
+                  aria-label="Add someone from another store"
+                  className="md:hidden shrink-0 h-9 px-3 inline-flex items-center gap-1 rounded-xl border border-border bg-surface text-xs font-medium text-text-primary active:bg-surface-hover"
+                >
+                  <PlusIcon size={14} />
+                  Visitor
+                </button>
+              </>
             )
           }
         >
           <CardTitle>{activeStore?.name ?? "—"} Rota</CardTitle>
-          <CardDescription>
+          <CardDescription className="md:hidden tabular-nums">
+            {peopleCount} {peopleCount === 1 ? "person" : "people"} ·{" "}
+            <span className="text-text-primary font-medium">
+              {formatGBP(expectedWageBill + expectedCoverBill)}
+            </span>{" "}
+            expected
+          </CardDescription>
+          <CardDescription className="max-md:hidden">
             {peopleCount} {peopleCount === 1 ? "person" : "people"}
             {groupCount > 1 ? ` · ${groupSummary}` : ""}
             {totalVisiting > 0 ? ` (${totalVisiting} visiting)` : ""} · Expected wage bill{" "}
@@ -1660,10 +1760,10 @@ export function RotaView({
         <ul className="md:hidden divide-y divide-border border-t border-border">
           {showManagers && (
             <>
-              {groupHeadingItem("Managers", MANAGER_NOTE)}
+              {groupHeadingItem("Managers", activeManagers.length)}
               {activeManagers.length === 0 && (
-                <li className="px-4 py-6 text-sm text-center text-text-muted">
-                  No managers assigned to this store yet. Add one on the Managers page.
+                <li className="px-4 py-5 text-sm text-center text-text-muted">
+                  No managers assigned to this store yet.
                 </li>
               )}
               {activeManagers.map((mgr) => {
@@ -1672,22 +1772,19 @@ export function RotaView({
                   (managerDeliveriesByMgr.live.get(mgr.id) ?? 0) +
                   (managerDeliveriesByMgr.extra.get(mgr.id) ?? 0);
                 return (
-                  <li key={`m:${mgr.id}`} className="px-4 py-3 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="font-medium text-text-primary min-w-0 truncate">
-                        {mgr.name || mgr.username || "Manager"}
-                        {mgr.store_id !== activeStoreId && (
-                          <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded text-[9px] font-medium uppercase tracking-wide bg-gold/15 text-gold border border-gold/30 align-middle">
-                            visiting
-                          </span>
-                        )}
+                  <li key={`m:${mgr.id}`} className="pl-4 pr-3 py-2.5 flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="flex items-center gap-1.5 text-[15px] font-medium text-text-primary">
+                        <span className="truncate">{mgr.name || mgr.username || "Manager"}</span>
+                        {mgr.store_id !== activeStoreId && <span className={VISITING_TAG}>visiting</span>}
                       </p>
-                      <p className="shrink-0 text-[11px] text-text-muted tabular-nums">
+                      <p className="text-xs text-text-muted tabular-nums truncate">
                         {formatHoursMinsWords(total)}
                         {drops > 0 && <span className="text-gold"> · {drops} drops</span>}
                       </p>
                     </div>
-                    {managerDayCell(mgr, mobileDay)}
+                    <div className={MOBILE_PILL}>{managerDayCell(mgr, mobileDay)}</div>
+                    <span className="w-9 shrink-0" aria-hidden />
                   </li>
                 );
               })}
@@ -1696,94 +1793,49 @@ export function RotaView({
 
           {showStaff && (
             <>
-              {groupHeadingItem("Staff", STAFF_NOTE)}
+              {groupHeadingItem("Staff", rotaEmployees.length)}
               {rotaEmployees.length === 0 && (
-                <li className="px-4 py-6 text-sm text-center text-text-muted">
-                  No staff on this store&apos;s rota yet. Assign staff to this store in
-                  Employees, or add someone from the other store above.
+                <li className="px-4 py-5 text-sm text-center text-text-muted">
+                  No staff on this store&apos;s rota yet.
                 </li>
               )}
-              {rotaEmployees.map((emp) => {
+              {[...mobileStaff.working, ...mobileStaff.rest].map((emp) => {
                 const total = weekTotalHours(emp.id);
-                const cashHrs = weekCashHours(emp);
-                const avg = fourWkAvg.get(emp.id) ?? 0;
                 const wages = weekWages(emp);
-                const variance = avg > 0 ? ((total - avg) / avg) * 100 : 0;
-                const flagVariance = avg > 0 && Math.abs(variance) > 20;
-                const isDriver = hasRole(emp.position, "Driver");
-                const delivery = deliveryByDriver.get(emp.id);
                 const wage = wageComplianceForEmployee(emp, minWageBands);
                 const underMinWage = wage ? !wage.compliant : false;
-                const liveDeliv = liveDeliveriesByEmp.get(emp.id) ?? 0;
-                const liveExtra = liveExtraByEmp.get(emp.id) ?? 0;
                 return (
-                  <li key={`e:${emp.id}`} className="px-4 py-3 flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-medium text-text-primary truncate">
-                          {emp.name}
-                          {emp.store_id !== activeStoreId && (
-                            <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded text-[9px] font-medium uppercase tracking-wide bg-gold/15 text-gold border border-gold/30 align-middle">
-                              visiting
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[11px] text-text-muted truncate">
-                          {emp.position ?? "—"} ·{" "}
-                          <span className={underMinWage ? "text-danger font-medium" : ""}>
-                            NI £{Number(emp.hourly_ni_rate ?? emp.hourly_rate ?? 0).toFixed(2)}
-                            {underMinWage && " ⚠ below min"}
-                          </span>
-                          {emp.hourly_cash_rate ? ` · Cash £${Number(emp.hourly_cash_rate).toFixed(2)}` : ""}
-                        </p>
-                      </div>
-                      <div className="shrink-0 text-right">
-                        <p className="text-sm font-semibold tabular-nums text-text-primary">
-                          {formatGBP(wages.total)}
-                        </p>
-                        {wages.cash > 0 && (
-                          <p className="text-[10px] text-success tabular-nums">Cash {formatGBP(wages.cash)}</p>
+                  <li key={`e:${emp.id}`} className="pl-4 pr-3 py-2.5 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openDetail(emp.id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <p className="flex items-center gap-1.5 text-[15px] font-medium text-text-primary">
+                        <span className="truncate">{emp.name}</span>
+                        {emp.store_id !== activeStoreId && <span className={VISITING_TAG}>visiting</span>}
+                        {underMinWage && (
+                          <AlertIcon
+                            size={13}
+                            className="shrink-0 text-danger"
+                            aria-label="NI rate below minimum wage"
+                          />
                         )}
-                      </div>
-                    </div>
-
-                    {employeeDayCell(emp, mobileDay)}
-
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted tabular-nums">
-                      <span>
-                        Total <span className="text-text-primary font-medium">{formatHoursMinsWords(total)}</span>
-                      </span>
-                      {cashHrs > 0 && (
-                        <span className="text-gold">Cash {formatHoursMinsWords(cashHrs)}</span>
-                      )}
-                      <span className={flagVariance ? "text-warning" : ""}>
-                        4-wk avg {formatHoursMinsWords(avg)}
-                        {flagVariance && ` (${variance > 0 ? "+" : ""}${variance.toFixed(0)}%)`}
-                      </span>
-                      {isDriver && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setEditingDelivery({
-                              driver: emp,
-                              existing: delivery ?? null,
-                              weekDays: weekDays.map((d) => toISODate(d)),
-                              events: clocks.filter(
-                                (c) =>
-                                  c.employee_id === emp.id &&
-                                  weekDays.some((d) => toISODate(d) === c.event_date),
-                              ),
-                            })
-                          }
-                          className="ml-auto h-7 px-2 rounded-md border border-border text-text-subtle hover:text-text-primary"
-                        >
-                          Drops{" "}
-                          <span className="text-success">Live {liveDeliv}</span>
-                          {liveExtra > 0 && <span className="text-gold"> +{liveExtra}</span>}
-                          {delivery?.manager_avg_4wk != null && <> · Avg {delivery.manager_avg_4wk}</>}
-                        </button>
-                      )}
-                    </div>
+                      </p>
+                      <p className="text-xs text-text-muted tabular-nums truncate">
+                        {formatHoursMinsWords(total)} ·{" "}
+                        <span className="text-text-primary">{formatGBP(wages.total)}</span>
+                      </p>
+                    </button>
+                    <div className={MOBILE_PILL}>{employeeDayCell(emp, mobileDay)}</div>
+                    <button
+                      type="button"
+                      onClick={() => openDetail(emp.id)}
+                      aria-label={`More about ${emp.name}`}
+                      className="w-9 h-9 shrink-0 inline-flex items-center justify-center rounded-lg text-text-muted active:bg-surface-hover"
+                    >
+                      <MoreIcon size={18} />
+                    </button>
                   </li>
                 );
               })}
@@ -1792,42 +1844,51 @@ export function RotaView({
 
           {showCover && (
             <>
-              {groupHeadingItem("Cover drivers", COVER_NOTE)}
-              {activeCoverDrivers.map((driver) => {
+              {groupHeadingItem(
+                "Cover drivers",
+                `${mobileCover.working.length} of ${activeCoverDrivers.length}`,
+              )}
+              {mobileCover.working.length === 0 && !showAllCover && (
+                <li className="px-4 py-3 text-xs text-text-muted">No cover drivers booked this day.</li>
+              )}
+              {mobileCoverShown.map((driver) => {
                 const total = rangeCoverTotalHours(driver.id);
-                const liveDeliv = coverDeliveriesByDriver.live.get(driver.id) ?? 0;
-                const liveExtra = coverDeliveriesByDriver.extra.get(driver.id) ?? 0;
+                const drops =
+                  (coverDeliveriesByDriver.live.get(driver.id) ?? 0) +
+                  (coverDeliveriesByDriver.extra.get(driver.id) ?? 0);
                 return (
-                  <li key={`c:${driver.id}`} className="px-4 py-3 flex flex-col gap-2">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-medium text-text-primary truncate">{driver.name}</p>
-                        <p className="text-[11px] text-text-muted">
-                          {formatGBP(driver.hourly_cash_rate)}/h cash
-                        </p>
-                      </div>
-                      <p className="shrink-0 text-sm font-semibold tabular-nums text-success">
-                        {formatGBP(coverWages(driver))}
+                  <li key={`c:${driver.id}`} className="pl-4 pr-3 py-2.5 flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-medium text-text-primary truncate">{driver.name}</p>
+                      <p className="text-xs text-text-muted tabular-nums truncate">
+                        {formatHoursMinsWords(total)} ·{" "}
+                        <span className="text-success">{formatGBP(coverWages(driver))}</span>
+                        {drops > 0 && <span className="text-gold"> · {drops} drops</span>}
                       </p>
                     </div>
-                    {coverDayCell(driver, mobileDay)}
-                    <p className="text-[11px] text-text-muted tabular-nums">
-                      Total <span className="text-text-primary font-medium">{formatHoursMinsWords(total)}</span>
-                      {(liveDeliv > 0 || liveExtra > 0) && (
-                        <>
-                          {" · "}
-                          <span className="text-success">{liveDeliv} drops</span>
-                          {liveExtra > 0 && <span className="text-gold"> (+{liveExtra} extra)</span>}
-                        </>
-                      )}
-                    </p>
+                    <div className={MOBILE_PILL}>{coverDayCell(driver, mobileDay)}</div>
+                    <span className="w-9 shrink-0" aria-hidden />
                   </li>
                 );
               })}
+              {mobileCover.rest.length > 0 && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCover((v) => !v)}
+                    aria-expanded={showAllCover}
+                    className="w-full h-11 px-4 text-left text-xs font-medium text-gold active:bg-surface-hover"
+                  >
+                    {showAllCover
+                      ? "Show booked only"
+                      : `+ ${mobileCover.rest.length} more cover driver${mobileCover.rest.length === 1 ? "" : "s"}`}
+                  </button>
+                </li>
+              )}
             </>
           )}
 
-          <li className="px-4 py-3 bg-surface-hover/40 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-muted tabular-nums">
+          <li className="px-4 py-3 bg-surface-hover/40 flex items-center gap-x-3 text-xs text-text-muted tabular-nums">
             <span>
               On shift <span className="text-text-primary font-medium">{bookedHereCount(mobileDay)}</span>
             </span>
@@ -1836,11 +1897,178 @@ export function RotaView({
             </span>
             {groupFilter !== "managers" && (
               <span className="ml-auto">
-                Wages <span className="text-text-primary font-medium">{formatGBP(shownWages)}</span>
+                <span className="text-text-primary font-medium">{formatGBP(shownWages)}</span>
               </span>
             )}
           </li>
         </ul>
+
+        <BottomSheet
+          open={visitorSheetOpen}
+          onClose={closeVisitorSheet}
+          title="Add from another store"
+        >
+          {(
+            [
+              [
+                "Managers",
+                eligibleManagerVisitors.map((m) => ({
+                  value: `m:${m.id}`,
+                  name: m.name || m.username || "Manager",
+                  storeId: m.store_id,
+                })),
+              ],
+              [
+                "Staff",
+                eligibleVisitors.map((e) => ({
+                  value: `e:${e.id}`,
+                  name: e.name,
+                  storeId: e.store_id,
+                })),
+              ],
+            ] as const
+          )
+            .filter(([, people]) => people.length > 0)
+            .map(([group, people]) => (
+              <div key={group} className="pb-2">
+                <p className="px-2 pt-1 pb-1.5 text-[10px] uppercase tracking-wider font-medium text-text-subtle">
+                  {group}
+                </p>
+                <ul className="flex flex-col">
+                  {people.map((p) => (
+                    <li key={p.value}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addVisitor(p.value);
+                          closeVisitorSheet();
+                        }}
+                        className="w-full min-h-12 px-2 py-2 flex items-center gap-3 rounded-xl text-left active:bg-surface-hover"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[15px] font-medium text-text-primary truncate">
+                            {p.name}
+                          </span>
+                          <span className="block text-xs text-text-muted truncate">
+                            {storeById.get(p.storeId ?? "")?.name ?? "Other store"}
+                          </span>
+                        </span>
+                        <PlusIcon size={16} className="shrink-0 text-gold" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+        </BottomSheet>
+
+        {(() => {
+          const emp = detailEmpId ? rotaEmployees.find((e) => e.id === detailEmpId) : undefined;
+          if (!emp) return null;
+          const total = weekTotalHours(emp.id);
+          const cashHrs = weekCashHours(emp);
+          const avg = fourWkAvg.get(emp.id) ?? 0;
+          const wages = weekWages(emp);
+          const variance = avg > 0 ? ((total - avg) / avg) * 100 : 0;
+          const flagVariance = avg > 0 && Math.abs(variance) > 20;
+          const isDriver = hasRole(emp.position, "Driver");
+          const delivery = deliveryByDriver.get(emp.id);
+          const wage = wageComplianceForEmployee(emp, minWageBands);
+          const underMinWage = wage ? !wage.compliant : false;
+          const liveDeliv = liveDeliveriesByEmp.get(emp.id) ?? 0;
+          const liveExtra = liveExtraByEmp.get(emp.id) ?? 0;
+          const homeStore = emp.store_id !== activeStoreId ? storeById.get(emp.store_id ?? "")?.name : null;
+          const stat = (label: string, value: React.ReactNode, tone = "text-text-primary") => (
+            <div className="rounded-xl bg-surface-hover/60 px-3 py-2.5">
+              <p className="text-[11px] text-text-muted">{label}</p>
+              <p className={"text-base font-semibold tabular-nums " + tone}>{value}</p>
+            </div>
+          );
+          return (
+            <BottomSheet
+              open={detailOpen}
+              onClose={closeDetail}
+              title={
+                <span className="flex flex-col">
+                  <span className="truncate">{emp.name}</span>
+                  <span className="text-xs font-normal text-text-muted truncate">
+                    {emp.position ?? "—"}
+                    {homeStore ? ` · visiting from ${homeStore}` : ""}
+                  </span>
+                </span>
+              }
+            >
+              <div className="px-2 pb-2 flex flex-col gap-2">
+                <div className="grid grid-cols-2 gap-2">
+                  {stat("Wages this week", formatGBP(wages.total))}
+                  {stat("Paid in cash", formatGBP(wages.cash), wages.cash > 0 ? "text-success" : "text-text-primary")}
+                  {stat("Hours", formatHoursMinsWords(total))}
+                  {stat("Cash hours", formatHoursMinsWords(cashHrs), cashHrs > 0 ? "text-gold" : "text-text-primary")}
+                  {stat(
+                    "4-week average",
+                    <>
+                      {formatHoursMinsWords(avg)}
+                      {flagVariance && (
+                        <span className="ml-1 text-xs font-medium">
+                          {variance > 0 ? "+" : ""}
+                          {variance.toFixed(0)}%
+                        </span>
+                      )}
+                    </>,
+                    flagVariance ? "text-warning" : "text-text-primary",
+                  )}
+                  {stat(
+                    "NI · cash rate",
+                    <span className="text-sm">
+                      <span className={underMinWage ? "text-danger" : ""}>
+                        NI £{Number(emp.hourly_ni_rate ?? emp.hourly_rate ?? 0).toFixed(2)}
+                      </span>
+                      {emp.hourly_cash_rate ? ` · £${Number(emp.hourly_cash_rate).toFixed(2)}` : ""}
+                    </span>,
+                  )}
+                </div>
+
+                {underMinWage && (
+                  <p className="flex items-center gap-1.5 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+                    <AlertIcon size={14} className="shrink-0" />
+                    NI rate is £{wage!.shortfall.toFixed(2)} below the £{wage!.required.toFixed(2)} minimum
+                    for age {wage!.age}.
+                  </p>
+                )}
+
+                {isDriver && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      closeDetail();
+                      setEditingDelivery({
+                        driver: emp,
+                        existing: delivery ?? null,
+                        weekDays: weekDays.map((d) => toISODate(d)),
+                        events: clocks.filter(
+                          (c) =>
+                            c.employee_id === emp.id &&
+                            weekDays.some((d) => toISODate(d) === c.event_date),
+                        ),
+                      });
+                    }}
+                    className="flex items-center justify-between rounded-xl border border-border px-3 h-12 text-sm text-text-primary active:bg-surface-hover"
+                  >
+                    <span className="font-medium">Drops</span>
+                    <span className="tabular-nums text-xs text-text-muted">
+                      <span className="text-success">Live {liveDeliv}</span>
+                      {liveExtra > 0 && <span className="text-gold"> +{liveExtra}</span>}
+                      {delivery?.manager_avg_4wk != null && <> · Avg {delivery.manager_avg_4wk}</>}
+                      <ChevronRightIcon size={14} className="ml-1 inline-block align-[-2px]" />
+                    </span>
+                  </button>
+                )}
+
+                <p className="px-1 text-[11px] text-text-muted">{STAFF_NOTE}.</p>
+              </div>
+            </BottomSheet>
+          );
+        })()}
 
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-sm min-w-[1200px]">

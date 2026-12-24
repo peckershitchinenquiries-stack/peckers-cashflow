@@ -5,6 +5,8 @@ import { shortStore } from "@/lib/vm-analytics/constants";
 import { gbp, hrs, num, pct, signedPct } from "./numfmt";
 import type { AnalystResult } from "@/lib/analyst/data/types";
 import type { SalesData } from "@/lib/analyst/data/sales";
+import type { DailyMealDealsData } from "@/lib/analyst/data/daily-meal-deals";
+import { changePct } from "@/lib/analyst/data/common";
 import type { TodaySoFarData } from "@/lib/analyst/data/live";
 import type { WeekComparisonData } from "@/lib/analyst/data/comparisons";
 import type { LabourData } from "@/lib/analyst/data/labour";
@@ -68,10 +70,57 @@ export function failed(r: AnalystResult<unknown>): string | null {
 // ── Per-tool renderers ───────────────────────────────────────────────────────
 
 export function salesTable(d: SalesData): string {
-  const row = (label: string, f: SalesData["total"]) => [label, gbp(f.net_sales), num(f.orders), gbp(f.aov), pct(f.delivery_pct), pct(f.in_store_pct)];
+  const row = (label: string, f: SalesData["total"]) => [label, gbp(f.net_sales), gbp(f.gross_sales), num(f.orders), gbp(f.aov), pct(f.delivery_pct), pct(f.in_store_pct)];
   const rows = d.by_store.map((s) => row(s.store, s));
   if (d.by_store.length > 1) rows.push(row("**Both stores**", d.total));
-  return table(["Store", "Net sales", "Orders", "AOV", "Delivery % of sales", "In-store % of sales"], rows, ["l", "r", "r", "r", "r", "r"]);
+  return table(["Store", "Net sales", "Gross sales", "Orders", "AOV (net)", "Delivery % of net", "In-store % of net"], rows, ["l", "r", "r", "r", "r", "r", "r"]);
+}
+
+/** Two single days side by side (e.g. yesterday and the same weekday a week before), per store and both. */
+export function dayVsDayTable(a: SalesData, b: SalesData, aIso: string, bIso: string): string {
+  const row = (label: string, x: SalesData["total"], y: SalesData["total"] | undefined) => [
+    label,
+    gbp(x.net_sales), gbp(y?.net_sales), change(changePct(x.net_sales, y?.net_sales ?? null)),
+    gbp(x.gross_sales), gbp(y?.gross_sales),
+    num(x.orders), num(y?.orders), change(changePct(x.orders, y?.orders ?? null)),
+  ];
+  const rows = a.by_store.map((s) => row(s.store, s, b.by_store.find((t) => t.store === s.store)));
+  if (a.by_store.length > 1) rows.push(row("**Both stores**", a.total, b.total));
+  const A = day(aIso), B = day(bIso);
+  return table(
+    ["Store", `Net ${A}`, `Net ${B}`, "Change", `Gross ${A}`, `Gross ${B}`, `Orders ${A}`, `Orders ${B}`, "Change"],
+    rows,
+    ["l", "r", "r", "r", "r", "r", "r", "r", "r"],
+  );
+}
+
+/** Each lunchtime deal per store, with the tool's own lunchtime totals as the last row. */
+export function lunchDealsTable(d: DailyMealDealsData): string {
+  const both = d.stores.length > 1;
+  const rows = d.deals
+    .filter((x) => x.is_lunchtime)
+    .map((x) => [x.meal_deal, ...d.stores.map((s) => num(x.by_store[s] ?? 0)), ...(both ? [num(x.deals_sold)] : []), gbp(x.net_sales)]);
+  if (!rows.length) return "_No lunchtime deals sold._";
+  rows.push([
+    "**All lunchtime deals**",
+    ...d.stores.map((s) => num(d.lunchtime.by_store[s]?.deals_sold ?? 0)),
+    ...(both ? [num(d.lunchtime.deals_sold)] : []),
+    gbp(d.lunchtime.net_sales),
+  ]);
+  const head = ["Deal", ...d.stores.map(store), ...(both ? ["Both stores"] : []), "Net sales"];
+  return table(head, rows, ["l", ...head.slice(1).map(() => "r" as const)]);
+}
+
+/** Lunchtime deals per day per store; a day a store did not sync says so instead of 0. */
+export function lunchDealsByDayTable(d: DailyMealDealsData): string {
+  const both = d.stores.length > 1;
+  const rows = (d.by_day ?? []).map((r) => [
+    day(r.date),
+    ...d.stores.map((s) => (r.by_store[s]?.synced ? num(r.by_store[s].lunchtime_deals) : "not synced")),
+    ...(both ? [num(r.lunchtime_deals)] : []),
+  ]);
+  const head = ["Day", ...d.stores.map(store), ...(both ? ["Both stores"] : [])];
+  return table(head, rows, ["l", ...head.slice(1).map(() => "r" as const)]);
 }
 
 export function todayTable(d: TodaySoFarData): string {

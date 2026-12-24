@@ -331,6 +331,7 @@ export type MealDealsData = {
     by_store: Record<string, { deals_sold: number; net_sales: number }>;
     deal_baskets: number | null;
   };
+  lunchtime: { deals_sold: number; net_sales: number; by_store: Record<string, number> };
 };
 
 export async function getMealDealSales(input: WeekInput): Promise<AnalystResult<MealDealsData>> {
@@ -361,6 +362,7 @@ export async function getMealDealSales(input: WeekInput): Promise<AnalystResult<
       t.net_sales += n(r.net_sales);
     }
     for (const t of Object.values(storeTotals)) t.net_sales = r2(t.net_sales);
+    const lunch = Array.from(deals.entries()).filter(([name]) => /lunch/i.test(name));
     if (deals.size === 0) missing.push(`No meal-deal sales rows for the week of ${week}.`);
 
     const basketRows = baskets
@@ -403,11 +405,19 @@ export async function getMealDealSales(input: WeekInput): Promise<AnalystResult<
           by_store: storeTotals,
           deal_baskets: basketRows ? basketRows.reduce((t, b) => t + b.deal_baskets, 0) : null,
         },
+        lunchtime: {
+          deals_sold: lunch.reduce((t, [, c]) => t + c.sold, 0),
+          net_sales: r2(lunch.reduce((t, [, c]) => t + c.revenue, 0)),
+          by_store: lunch.reduce<Record<string, number>>((acc, [, c]) => {
+            for (const [s, k] of Object.entries(c.byStore)) acc[s] = (acc[s] ?? 0) + k;
+            return acc;
+          }, {}),
+        },
       },
       missing,
       notes: [
         ...notes,
-        "deals_sold counts every deal; deal_baskets counts orders with at least one deal, so an order with two deals is 2 deals but 1 basket. 'How many meal deals' = totals.deals_sold.",
+        "deals_sold counts every deal; deal_baskets counts orders with at least one deal, so an order with two deals is 2 deals but 1 basket. 'How many meal deals' = totals.deals_sold; 'how many lunchtime deals' = lunchtime.deals_sold (deals with 'lunch' in the name, sold from 2026-11-27).",
         "by_channel net_sales is the whole basket's value, not just the deal.",
       ],
     };
