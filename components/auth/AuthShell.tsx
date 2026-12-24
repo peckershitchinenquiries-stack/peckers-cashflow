@@ -69,6 +69,12 @@ export function AuthShell({
             className="h-9 w-auto opacity-80 invert dark:invert-0"
           />
         </div>
+
+        {/* Apple requires the privacy policy to be reachable inside the app. */}
+        <div className="app-only mt-4 flex justify-center gap-5 text-xs text-text-muted">
+          <Link href="/privacy" className="hover:text-gold transition-colors">Privacy policy</Link>
+          <Link href="/support" className="hover:text-gold transition-colors">Support</Link>
+        </div>
       </div>
     </main>
   );

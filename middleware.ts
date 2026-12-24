@@ -74,6 +74,14 @@ function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"));
 }
 
+// The App Store listing links here, and so does the app itself, so a signed-in
+// user must see the page too, not be bounced to their portal like a login page.
+const OPEN_TO_ALL_PATHS = ["/privacy", "/support"];
+
+function isOpenToAll(pathname: string): boolean {
+  return OPEN_TO_ALL_PATHS.includes(pathname);
+}
+
 /**
  * Email out of an access token's payload WITHOUT verifying the signature.
  *
@@ -164,6 +172,7 @@ export async function middleware(req: NextRequest) {
     };
 
     const { pathname } = req.nextUrl;
+    if (isOpenToAll(pathname)) return passThrough();
     const isPublic = isPublicPath(pathname);
     const notSignedIn = () =>
       jsonApi
