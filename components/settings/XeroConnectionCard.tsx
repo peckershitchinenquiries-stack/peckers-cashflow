@@ -47,7 +47,7 @@ export function XeroConnectionCard({ status, sync }: { status: XeroCardStatus; s
   const [preview, setPreview] = React.useState<XeroPreview | null>(null);
 
   async function createLink() {
-    if (status.state === "connected" && !window.confirm("Xero is already connected. A new approval will replace the current connection. Create a link anyway?")) return;
+    if (status.state === "connected" && !window.confirm("Xero is already connected. If the same Xero login approves this link, the organisation it picks is added. If a different login approves it, that login replaces the current connection. Create a link anyway?")) return;
     setBusy("link");
     const res = await createXeroConnectLinkAction();
     setBusy(null);
@@ -96,7 +96,7 @@ export function XeroConnectionCard({ status, sync }: { status: XeroCardStatus; s
 
   const badge =
     status.state === "connected"
-      ? status.lastError
+      ? status.lastError || status.missingTenantIds.length > 0
         ? <Badge variant="warning">Needs attention</Badge>
         : <Badge variant="success">Connected</Badge>
       : status.state === "not_connected"
@@ -129,7 +129,13 @@ export function XeroConnectionCard({ status, sync }: { status: XeroCardStatus; s
       {status.state === "connected" && (
         <dl className="grid grid-cols-3 gap-y-2 text-sm mb-4">
           <dt className="text-text-muted">Organisation</dt>
-          <dd className="col-span-2 text-text-primary">{status.tenants.map((t) => t.tenantName).join(", ") || "—"}</dd>
+          <dd className="col-span-2 text-text-primary">
+            {status.tenants.length === 0 ? "—" : status.tenants.map((t) => (
+              <div key={t.tenantId}>
+                {t.tenantName} <span className="font-mono text-xs text-text-muted break-all select-all">{t.tenantId}</span>
+              </div>
+            ))}
+          </dd>
           <dt className="text-text-muted">Connected</dt>
           <dd className="col-span-2 text-text-primary">{formatWhen(status.connectedAt)}</dd>
           <dt className="text-text-muted">Last checked</dt>
@@ -146,7 +152,7 @@ export function XeroConnectionCard({ status, sync }: { status: XeroCardStatus; s
                 <span>
                   {sync.lastRun.mode === "backfill" ? `Backfill ${sync.lastRun.rangeFrom ?? ""} → ${sync.lastRun.rangeTo ?? ""}` : "Nightly"} · {formatWhen(sync.lastRun.finishedAt ?? sync.lastRun.startedAt)}
                 </span>
-                {sync.lastRun.status === "partial" && sync.lastRun.resumeFrom && (
+                {sync.lastRun.resumeFrom && (
                   <span className="text-text-muted">continue from {sync.lastRun.resumeFrom}</span>
                 )}
               </dd>
@@ -165,6 +171,18 @@ export function XeroConnectionCard({ status, sync }: { status: XeroCardStatus; s
             </>
           )}
         </dl>
+      )}
+
+      {status.state === "connected" && !status.allowListSet && (
+        <p className="text-sm text-text-muted mb-4">
+          Syncing is off until <span className="font-mono text-text-primary break-all">XERO_ALLOWED_TENANT_IDS</span> is set in Vercel. Paste in the ids shown above for the real stores only, separated by a comma, then redeploy.
+        </p>
+      )}
+
+      {status.state === "connected" && status.missingTenantIds.length > 0 && (
+        <p className="text-sm text-danger mb-4 break-words">
+          Expected but not connected: {status.missingTenantIds.join(", ")}. Create a reconnect link and approve it with the Xero login that can open every store&apos;s organisation.
+        </p>
       )}
 
       {status.state === "not_connected" && status.pendingLinkExpiresAt && !link && (

@@ -132,16 +132,26 @@ export async function fetchTenants(accessToken: string): Promise<XeroTenant[]> {
   }));
 }
 
+export function allowedTenantIds(): string[] {
+  return (process.env.XERO_ALLOWED_TENANT_IDS ?? "")
+    .split(",")
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean);
+}
+
+/** Expected organisations the current grant doesn't reach, so a lost store is reported, not skipped. */
+export function missingTenantIds(tenants: XeroTenant[]): string[] {
+  const connected = new Set(tenants.map((t) => t.tenantId.toLowerCase()));
+  return allowedTenantIds().filter((id) => !connected.has(id));
+}
+
 /**
  * Keep only the organisations we expect, so a leaked connect link can't point
  * the integration at someone else's books. Unset means allow (and say so): the
  * ids are only known once the real organisation has been connected.
  */
 export function permittedTenants(tenants: XeroTenant[]): XeroTenant[] {
-  const allowed = (process.env.XERO_ALLOWED_TENANT_IDS ?? "")
-    .split(",")
-    .map((id) => id.trim().toLowerCase())
-    .filter(Boolean);
+  const allowed = allowedTenantIds();
   if (allowed.length === 0) {
     console.warn(
       "[xero] XERO_ALLOWED_TENANT_IDS is not set, so any organisation is accepted. Got:",
@@ -217,9 +227,12 @@ export async function issueState(linkId: string): Promise<string> {
   return state;
 }
 
-export async function completeConnection(linkId: string, code: string): Promise<XeroTenant[]> {
+export async function completeConnection(linkId: string, code: string): Promise<{ tenants: XeroTenant[]; refused: XeroTenant[] }> {
   const tokens = await exchangeCode(code);
-  const tenants = permittedTenants(await fetchTenants(tokens.access_token));
+  // Lists every organisation this Xero user has approved for the app, not just the latest one.
+  const approved = await fetchTenants(tokens.access_token);
+  const tenants = permittedTenants(approved);
+  const refused = approved.filter((t) => !tenants.includes(t));
   if (tenants.length === 0) throw new Error("No Xero organisation was selected on the approval screen.");
 
   const db = getIntegrationsDb();
@@ -242,7 +255,7 @@ export async function completeConnection(linkId: string, code: string): Promise<
 
   const { error: usedErr } = await db.from("xero_connect_links").update({ used_at: now }).eq("id", linkId);
   if (usedErr) throw new Error(usedErr.message);
-  return tenants;
+  return { tenants, refused };
 }
 
 // ── The stored connection ────────────────────────────────────────────────────
@@ -320,6 +333,8 @@ export type XeroStatus =
   | {
       state: "connected";
       tenants: XeroTenant[];
+      allowListSet: boolean;
+      missingTenantIds: string[];
       connectedAt: string;
       refreshedAt: string | null;
       lastCheckedAt: string | null;
@@ -335,6 +350,8 @@ export async function getXeroStatus(): Promise<XeroStatus> {
     return {
       state: "connected",
       tenants: row.tenants,
+      allowListSet: allowedTenantIds().length > 0,
+      missingTenantIds: missingTenantIds(row.tenants),
       connectedAt: row.connected_at,
       refreshedAt: row.refreshed_at,
       lastCheckedAt: row.last_checked_at,

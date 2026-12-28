@@ -1,5 +1,5 @@
 import { getIntegrationsDb } from "@/lib/integrations/db";
-import { getValidAccessToken, XeroReconnectRequired, type XeroTenant } from "@/lib/integrations/xero";
+import { allowedTenantIds, getValidAccessToken, missingTenantIds, permittedTenants, XeroReconnectRequired, type XeroTenant } from "@/lib/integrations/xero";
 import { xeroDate, type ReportCell, type ReportRow } from "@/lib/integrations/xero-preview";
 import { sendEmail } from "@/lib/email";
 
@@ -56,11 +56,24 @@ const MODIFIED_SINCE_OVERLAP_MS = 15 * 60_000;
 const FIRST_DAILY_LOOKBACK_DAYS = 35;
 const DAILY_BALANCE_DAYS = 8;
 const DAILY_PNL_WEEKS = 8;
+// Sales are posted once a quarter, dated in its last month and entered weeks later.
+const DAILY_PNL_MONTHS = 6;
 
 class OutOfTime extends Error {
   constructor() {
     super("Ran out of time for this invocation");
   }
+}
+
+class DayLimitReached extends Error {
+  constructor() {
+    super("Xero's daily API limit for this organisation is used up (1,000 calls on the free plan). Continue tomorrow.");
+  }
+}
+
+// Errors that end the whole run; anything else is recorded against one organisation and the rest carry on.
+function stopsRun(err: unknown): boolean {
+  return err instanceof OutOfTime || err instanceof DayLimitReached || err instanceof XeroReconnectRequired;
 }
 
 type X = Record<string, unknown>;
@@ -202,7 +215,7 @@ class XeroClient {
       }
       if (res.status === 429) {
         if ((res.headers.get("x-rate-limit-problem") ?? "").toLowerCase() === "day") {
-          throw new Error("Xero's daily API limit (5,000 calls per organisation) is used up. Try again tomorrow.");
+          throw new DayLimitReached();
         }
         if (++retries429 > MAX_429_RETRIES) throw new Error(`Xero kept rate-limiting ${path.split("?")[0]}`);
         const wait = Math.max(1, Number(res.headers.get("retry-after")) || 60);
@@ -571,7 +584,7 @@ async function alertFailure(result: Omit<SyncResult, "emailed">): Promise<boolea
 
 /**
  * daily: reference data, bills + bank transactions changed since the last good
- * daily run, the last 8 days of balances, and P&L for this and last month plus
+ * daily run, the last 8 days of balances, and P&L for the last 6 months plus
  * the last 8 weeks. backfill: the same parts for a date range, a month at a time,
  * stopping early with status "partial" and resumeFrom when out of time.
  */
@@ -613,21 +626,27 @@ export async function sync(range: SyncRange | null, mode: SyncMode, parts: SyncP
   const client = new XeroClient(deadline);
   const ctx: Ctx = { db, client, counts, pulledAt: new Date().toISOString() };
   const errors: string[] = [];
-  let resumeFrom: string | null = null;
+  let resumeFrom: string | null = effectiveRange?.from ?? null;
   let status: SyncStatus = "success";
 
   const tenantLabel = (t: XeroTenant) => t.tenantName || t.tenantId;
 
   try {
-    const { tenants } = await getValidAccessToken();
-    if (tenants.length === 0) throw new Error("The Xero connection has no organisations.");
+    // Without the list, a Demo Company left over from testing would be stored as if it were a store.
+    if (allowedTenantIds().length === 0) {
+      throw new Error("XERO_ALLOWED_TENANT_IDS is not set. Copy the organisation ids from Settings > Xero into Vercel and redeploy.");
+    }
+    const connected = (await getValidAccessToken()).tenants;
+    if (connected.length === 0) throw new Error("The Xero connection has no organisations.");
+    const tenants = permittedTenants(connected);
+    for (const id of missingTenantIds(tenants)) errors.push(`Expected organisation ${id} is not connected`);
 
     const tracking = new Map<string, TrackingCategory[]>();
     for (const t of tenants) {
       try {
         tracking.set(t.tenantId, await syncReference(ctx, t.tenantId));
       } catch (err) {
-        if (err instanceof OutOfTime || err instanceof XeroReconnectRequired) throw err;
+        if (stopsRun(err)) throw err;
         errors.push(`${tenantLabel(t)}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
@@ -635,7 +654,8 @@ export async function sync(range: SyncRange | null, mode: SyncMode, parts: SyncP
 
     if (mode === "daily") {
       const w: Window = { kind: "modified", since: modifiedSince! };
-      const periods: Period[] = [addMonths(today, -1), monthStart(today)].map((m) => ({ type: "month", start: m, end: monthEnd(m) }));
+      const periods: Period[] = Array.from({ length: DAILY_PNL_MONTHS }, (_, i) => addMonths(today, i + 1 - DAILY_PNL_MONTHS))
+        .map((m) => ({ type: "month", start: m, end: monthEnd(m) }));
       for (let i = DAILY_PNL_WEEKS - 1; i >= 0; i--) {
         const start = addDays(weekStart(today), -7 * i);
         periods.push({ type: "week", start, end: addDays(start, 6) });
@@ -649,7 +669,7 @@ export async function sync(range: SyncRange | null, mode: SyncMode, parts: SyncP
           if (want("bank_balances")) await syncBankBalances(ctx, t.tenantId, balanceDays);
           if (want("pnl")) await syncPnl(ctx, t.tenantId, periods, tracking.get(t.tenantId) ?? []);
         } catch (err) {
-          if (err instanceof OutOfTime || err instanceof XeroReconnectRequired) throw err;
+          if (stopsRun(err)) throw err;
           errors.push(`${tenantLabel(t)}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
@@ -675,7 +695,7 @@ export async function sync(range: SyncRange | null, mode: SyncMode, parts: SyncP
             if (want("pnl")) await syncPnl(ctx, t.tenantId, periods, tracking.get(t.tenantId) ?? []);
             if (want("bank_balances")) await syncBankBalances(ctx, t.tenantId, days);
           } catch (err) {
-            if (err instanceof OutOfTime || err instanceof XeroReconnectRequired) throw err;
+            if (stopsRun(err)) throw err;
             errors.push(`${tenantLabel(t)} ${m.slice(0, 7)}: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
@@ -688,7 +708,6 @@ export async function sync(range: SyncRange | null, mode: SyncMode, parts: SyncP
       status = "partial";
     } else {
       status = "failed";
-      resumeFrom = mode === "backfill" ? resumeFrom : null;
       const message = err instanceof XeroReconnectRequired
         ? `${err.message} Reconnect required.`
         : err instanceof OutOfTime

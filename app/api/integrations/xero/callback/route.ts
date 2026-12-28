@@ -53,12 +53,15 @@ export async function GET(req: NextRequest): Promise<Response> {
       );
     }
 
-    const tenants = await completeConnection(link.id, code);
-    const names = tenants.map((t) => `<li><strong>${escapeHtml(t.tenantName)}</strong></li>`).join("");
+    const { tenants, refused } = await completeConnection(link.id, code);
+    const list = (orgs: typeof tenants) => orgs.map((t) => `<li><strong>${escapeHtml(t.tenantName)}</strong></li>`).join("");
+    const refusedNote = refused.length
+      ? `<p>These were approved but are not on PMS's list, so they are not being read. Please let the PMS admin know:</p><ul>${list(refused)}</ul>`
+      : "";
     return withClearedCookie(
       xeroPage({
         title: "Connected",
-        body: `<h1>✓ Connected</h1><p>Thank you. PMS now has read-only access to:</p><ul>${names}</ul><p>You can close this page.</p>`,
+        body: `<h1>✓ Connected</h1><p>Thank you. PMS now has read-only access to:</p><ul>${list(tenants)}</ul>${refusedNote}<p>You can close this page.</p>`,
       }),
     );
   } catch (err) {
