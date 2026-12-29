@@ -1,0 +1,48 @@
+name: Xero nightly sync
+
+# Copies both stores' Xero data into the Pro project (schema `integrations`).
+# Read-only towards Xero.
+#
+# No `schedule:` on purpose: GitHub's own timer can start hours late. cron-job.org
+# starts this at 02:00 Europe/London by POSTing {"ref":"main"} to
+#   https://api.github.com/repos/<owner>/<repo>/actions/workflows/xero-sync.yml/dispatches
+# It does not call the sync route itself: its free plan aborts after 30 seconds and
+# the sync can take minutes. Its "success" only means the run was started; the
+# result is in the Actions tab and in Settings → Xero.
+#
+# Extra runs are harmless: every row is an upsert or a whole-period replace, and
+# a run that finds another in progress answers 409.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: xero-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Run the sync
+        # Same two repository secrets as auto-clock-out.yml.
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "::error::Repository secrets APP_URL and CRON_SECRET must both be set (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          code=$(curl --silent --show-error --max-time 320 -o body.json -w '%{http_code}' \
+            -X POST "${APP_URL%/}/api/cron/xero-sync" \
+            -H "Authorization: Bearer ${CRON_SECRET}") || code="no answer"
+          # Only the status and row counts go in the log; the full error is in Settings → Xero.
+          grep -oE '"status":"[a-z]+"|"counts":\{[^}]*\}' body.json 2>/dev/null || true
+          echo "HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::Xero sync did not succeed (HTTP $code). See Settings → Xero for the reason."
+            exit 1
+          fi
